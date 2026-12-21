@@ -12,9 +12,13 @@ def run(*cmd, cwd=ROOT):
     subprocess.run(cmd, cwd=cwd, check=True)
 
 
+class ValidationError(ValueError):
+    """A safe, local validation message, with no remote response content."""
+
+
 def require(condition, message):
     if not condition:
-        raise ValueError(message)
+        raise ValidationError(message)
 
 
 def sources():

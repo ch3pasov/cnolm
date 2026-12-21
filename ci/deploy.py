@@ -1,0 +1,163 @@
+"""Release the checked artifact from the current private main branch."""
+import json
+import os
+import re
+import sys
+
+from build import OUT, PLACE, UNIVERSE, PROFILE, bundle, digest, require, sha, sources
+from check import ValidationError
+import roblox
+
+REPO = "ch3pasov/cnolm"
+OWNER_ID = 50632903
+REPO_ID = 1506297415
+ENVIRONMENT = "cnolm-private"
+DASHBOARD = f"https://create.roblox.com/dashboard/creations/experiences/{UNIVERSE}/overview"
+PREFIX = "Published place version "
+
+
+def context(env):
+    require(env["GITHUB_ACTIONS"] == "true" and env["GITHUB_REPOSITORY"] == REPO, "Wrong repository")
+    require(env["GITHUB_REF"] == "refs/heads/main", "Only main is deployable")
+    require(env["GITHUB_EVENT_NAME"] in ("push", "workflow_dispatch"), "Invalid event")
+    require(re.fullmatch("[a-f0-9]{40}", env["GITHUB_SHA"]), "Invalid commit")
+    require(re.fullmatch("[0-9]+", env["GITHUB_RUN_ID"]), "Invalid run ID")
+
+
+def candidate(folder, revision, fingerprint):
+    record = json.loads((folder / "receipt.json").read_bytes())
+    file = folder / "CNOLM.rbxl"
+    require(not file.is_symlink() and 10000 < file.stat().st_size < 5 * 1024 * 1024, "Unexpected binary size")
+    data = file.read_bytes()
+    require(data.startswith(b"<roblox!\x89\xff\r\n\x1a\n"), "Expected a binary Roblox place")
+    require(record == dict(commit=revision, content=fingerprint, profile=PROFILE, place=PLACE,
+                           universe=UNIVERSE, sha256=sha(data), size=len(data)), "Artifact mismatch")
+    return record, data
+
+
+class Ledger:
+    def __init__(self, token, run_id):
+        self.headers = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+                        "Content-Type": "application/json"}
+        self.run_url = f"https://github.com/{REPO}/actions/runs/{run_id}"
+
+    def api(self, path, data=None):
+        body = None if data is None else json.dumps(data).encode()
+        return roblox.request("api.github.com", "GET" if data is None else "POST",
+                              f"/repos/{REPO}{path}", self.headers, body)
+
+    def current(self, revision):
+        info = self.api("")
+        require(info.get("id") == REPO_ID and info.get("private") is True and
+                info["owner"]["id"] == OWNER_ID and info["default_branch"] == "main",
+                "Repository identity or visibility changed")
+        return self.api("/git/ref/heads/main")["object"]["sha"] == revision
+
+    def create(self, record):
+        response = self.api("/deployments", dict(
+            ref=record["commit"], environment=ENVIRONMENT, auto_merge=False,
+            required_contexts=[], production_environment=False,
+            description=f"Private CNOLM · {PROFILE} · {record['content'][:12]}", payload=record))
+        require(response.get("sha") == record["commit"], "No deployment record")
+        return int(response["id"])
+
+    def status(self, identifier, state, text):
+        data = dict(state=state, description=text, log_url=self.run_url,
+                    environment_url=DASHBOARD, auto_inactive=False)
+        write = self.api(f"/deployments/{int(identifier)}/statuses", data)
+        require(write["state"] == state, "Could not confirm GitHub deployment status")
+
+    def previous(self):
+        # Check only the most recent effective release. A -> B -> A must publish A.
+        page = 1
+        while True:
+            rows = self.api(f"/deployments?environment={ENVIRONMENT}&per_page=25&page={page}")
+            for row in rows:
+                identifier = int(row["id"])
+                statuses = self.api(f"/deployments/{identifier}/statuses?per_page=1")
+                latest = statuses[0] if statuses else {}
+                if latest.get("state") == "failure":
+                    continue  # Roblox explicitly rejected it or main moved before the upload.
+                payload = row["payload"]
+                if isinstance(payload, str):
+                    payload = json.loads(payload)
+                require(payload.get("place") == PLACE and payload.get("universe") == UNIVERSE,
+                        "Unexpected deployment destination")
+                return identifier, payload, latest
+            if len(rows) < 25:
+                return None
+            page += 1
+
+
+def confirm(ledger, identifier, op, key):
+    try:
+        version = roblox.finish(op, key)
+    except roblox.Rejected as exc:
+        ledger.status(identifier, "failure", str(exc))
+        raise
+    ledger.status(identifier, "success", PREFIX + str(version))
+    return version
+
+
+def deploy(ledger, record, data, key, *, repair=False):
+    revision = record["commit"]
+    if not ledger.current(revision):
+        return "Skipped stale commit. A newer main revision exists."
+    prior = ledger.previous()
+    if prior:
+        identifier, old, status = prior
+        desc = status.get("description") or ""
+        state = status.get("state")
+        if state == "in_progress" and roblox.OP.fullmatch(desc):
+            require(key, "Missing ROBLOX_API_KEY")
+            version = confirm(ledger, identifier, desc, key)
+            if old["content"] == record["content"]:
+                return f"Confirmed existing Roblox operation, version {version}. No new upload."
+        elif state == "success":
+            require(desc.startswith(PREFIX) and roblox.VERSION.fullmatch(desc[len(PREFIX):]),
+                    "Unrecognized version receipt")
+            if old["content"] == record["content"] and not repair:
+                return f"Unchanged. Roblox version {desc[len(PREFIX):]} retained. No upload."
+        elif not repair:
+            raise RuntimeError("Previous delivery is unconfirmed. Check Creator Hub before a manual repair.")
+    require(key and key.strip() == key and re.fullmatch(r"[!-~]+", key), "Missing or invalid ROBLOX_API_KEY")
+    identifier = ledger.create(record)
+    if not ledger.current(revision):
+        ledger.status(identifier, "failure", "Superseded before upload")
+        return "Skipped superseded candidate."
+    # A lost PATCH response is ambiguous. Never automatically resend a write.
+    ledger.status(identifier, "in_progress", "Sending place. Awaiting operation ID")
+    try:
+        op = roblox.start(data, key)
+    except roblox.Rejected as exc:
+        ledger.status(identifier, "failure", str(exc))
+        raise
+    # Persist the operation so reruns can finish polling after a network outage.
+    ledger.status(identifier, "in_progress", op)
+    version = confirm(ledger, identifier, op, key)
+    return f"Roblox confirmed place {PLACE}, version {version}."
+
+
+def main():
+    env = os.environ
+    context(env)
+    key = env.pop("ROBLOX_API_KEY", "")
+    ledger = Ledger(env.pop("GH_TOKEN"), env["GITHUB_RUN_ID"])
+    record, data = candidate(OUT, env["GITHUB_SHA"], digest(bundle(sources())))
+    repair = env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and env.get("REPAIR") == "true"
+    message = deploy(ledger, record, data, key, repair=repair)
+    print(message)
+    with open(env["GITHUB_STEP_SUMMARY"], "a") as fp:
+        print(f"### [CNOLM · private range]({DASHBOARD})\n\n{message}\n", file=fp)
+        print(f"Commit `{record['commit']}`  \nContent `{record['content']}`  \nBinary `{record['sha256']}`", file=fp)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (roblox.RemoteError, roblox.Rejected, TimeoutError, RuntimeError, ValidationError) as exc:
+        print("Release stopped:", exc, file=sys.stderr)
+        raise SystemExit(1)
+    except Exception as exc:
+        print("Release validation failed:", type(exc).__name__, file=sys.stderr)
+        raise SystemExit(1)
