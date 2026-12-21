@@ -4,7 +4,7 @@ import os
 import re
 import sys
 
-from build import OUT, PLACE, UNIVERSE, PROFILE, bundle, digest, require, sha, sources
+from build import OUT, PLACE, UNIVERSE, PROFILE, bundle, candidate, digest, require, sources
 from check import ValidationError
 import roblox
 
@@ -22,17 +22,6 @@ def context(env):
     require(env["GITHUB_EVENT_NAME"] in ("push", "workflow_dispatch"), "Invalid event")
     require(re.fullmatch("[a-f0-9]{40}", env["GITHUB_SHA"]), "Invalid commit")
     require(re.fullmatch("[0-9]+", env["GITHUB_RUN_ID"]), "Invalid run ID")
-
-
-def candidate(folder, revision, fingerprint):
-    record = json.loads((folder / "receipt.json").read_bytes())
-    file = folder / "CNOLM.rbxl"
-    require(not file.is_symlink() and 10000 < file.stat().st_size < 5 * 1024 * 1024, "Unexpected binary size")
-    data = file.read_bytes()
-    require(data.startswith(b"<roblox!\x89\xff\r\n\x1a\n"), "Expected a binary Roblox place")
-    require(record == dict(commit=revision, content=fingerprint, profile=PROFILE, place=PLACE,
-                           universe=UNIVERSE, sha256=sha(data), size=len(data)), "Artifact mismatch")
-    return record, data
 
 
 class Ledger:

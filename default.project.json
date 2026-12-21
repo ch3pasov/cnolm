@@ -1,0 +1,10 @@
+{
+  "name": "CNOLM",
+  "tree": {
+    "$className":"DataModel",
+    "Workspace":{"$properties":{"StreamingEnabled":false}},
+    "ReplicatedStorage":{"Race":{"$path":"src/Race"}},
+    "ServerScriptService":{"LocalArcade":{"$path":"src/LocalArcade.server.luau"}},
+    "StarterPlayer":{"StarterPlayerScripts":{"Ride":{"$path":"src/Ride.client.luau"}}}
+  }
+}

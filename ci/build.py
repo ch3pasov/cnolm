@@ -1,4 +1,5 @@
 """Produce a media-free place from an explicit list of tracked program files."""
+import argparse
 import hashlib
 import json
 import os
@@ -21,9 +22,11 @@ def sha(data):
 
 def bundle(files):
     staged = {}
-    for name in files:
+    for name in sorted(files):
         if name.startswith("src/"):
-            staged[name[4:]] = (ROOT / name).read_bytes()
+            target = name[4:]
+            require(target not in staged, "Duplicate module " + name)
+            staged[target] = (ROOT / name).read_bytes()
         elif name.startswith("cloud/"):
             target = name[6:]
             if target not in {"RangeClient.client.luau", "project.json"}:
@@ -72,25 +75,69 @@ def prepare(work, files, revision, content):
     (work / "range_test.luau").write_bytes((ROOT / "ci/range_test.luau").read_bytes())
 
 
-def main():
-    files = bundle(sources())
-    content = digest(files)
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    require(re.fullmatch("[a-f0-9]{40}", revision), "Invalid commit")
+def candidate(folder, revision, fingerprint):
+    record = json.loads((folder / "receipt.json").read_bytes())
+    file = folder / "CNOLM.rbxl"
+    require(not file.is_symlink() and 10000 < file.stat().st_size < 5 * 1024 * 1024, "Unexpected binary size")
+    data = file.read_bytes()
+    require(data.startswith(b"<roblox!\x89\xff\r\n\x1a\n"), "Expected a binary Roblox place")
+    require(record == dict(commit=revision, content=fingerprint, profile=PROFILE, place=PLACE,
+                           universe=UNIVERSE, sha256=sha(data), size=len(data)), "Artifact mismatch")
+    return record, data
+
+
+def revision():
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    require(re.fullmatch("[a-f0-9]{40}", commit), "Invalid commit")
+    changes = subprocess.run(["git", "diff", "--quiet", "HEAD", "--", "."], cwd=ROOT)
+    require(changes.returncode in (0, 1), "Cannot inspect Git worktree")
     if os.getenv("GITHUB_ACTIONS") == "true":
-        require(revision == os.environ["GITHUB_SHA"], "Unexpected checkout")
-        run("git", "diff", "--exit-code", "--quiet", "HEAD", "--", ".")
+        require(commit == os.environ["GITHUB_SHA"] and not changes.returncode, "Unexpected checkout")
+    return commit if not changes.returncode else "local-" + commit
+
+
+def inspect_binary(work, revision, content):
+    (work / "verify_place.luau").write_bytes((ROOT / "ci/verify_place.luau").read_bytes())
+    run("lune", "run", "verify_place", revision, content, cwd=work)
+
+
+def verify_artifact(folder, paths):
+    """Offline consistency check. Obtain the artifact from a trusted Actions run."""
+    files = bundle(paths)
+    fingerprint = digest(files)
+    revision = json.loads((folder / "receipt.json").read_bytes())["commit"]
+    require(isinstance(revision, str) and re.fullmatch(r"[a-f0-9]{40}", revision), "Invalid release commit")
+    record, place = candidate(folder, revision, fingerprint)
+    with TemporaryDirectory(prefix="cnolm-check-") as dest:
+        work = Path(dest)
+        prepare(work, files, revision, fingerprint)
+        (work / "CNOLM.rbxl").write_bytes(place)
+        inspect_binary(work, revision, fingerprint)
+    print("Matched Actions binary to checkout", revision, record["sha256"])
+    return record
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify", type=Path, help="Check a downloaded Actions artifact instead of building")
+    args = parser.parse_args()
+    paths = sources()
+    if args.verify:
+        verify_artifact(args.verify, paths)
+        return
+    files = bundle(paths)
+    content = digest(files)
+    commit = revision()
     with TemporaryDirectory(prefix="cnolm-cloud-") as dest:
         work = Path(dest)
-        prepare(work, files, revision, content)
+        prepare(work, files, commit, content)
         run("lune", "run", "range_test", cwd=work)
         run("rojo", "build", "cloud.project.json", "-o", "CNOLM.rbxl", cwd=work)
-        (work / "verify_place.luau").write_bytes((ROOT / "ci/verify_place.luau").read_bytes())
-        run("lune", "run", "verify_place", revision, content, cwd=work)
+        inspect_binary(work, commit, content)
         place = (work / "CNOLM.rbxl").read_bytes()
         require(place.startswith(b"<roblox!\x89\xff\r\n\x1a\n") and 10000 < len(place) < 5*1024*1024,
                 "Unexpected format or private content in code-only place")
-        receipt = dict(commit=revision, content=content, profile=PROFILE, place=PLACE, universe=UNIVERSE,
+        receipt = dict(commit=commit, content=content, profile=PROFILE, place=PLACE, universe=UNIVERSE,
                        sha256=sha(place), size=len(place))
         OUT.mkdir(exist_ok=True, parents=True)
         (OUT / "CNOLM.rbxl").write_bytes(place)

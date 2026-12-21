@@ -28,10 +28,7 @@ def sources():
         f = ROOT / name
         require(f.is_file() and f.resolve() == f, f"Missing file or symlink: {name}")
         require(len(f.read_bytes()) < 180_000, f"Unexpected file size: {name}")
-        if name.startswith(("ci/", "cloud/")):
-            require(re.fullmatch(r"(ci/\w+\.(py|luau)|cloud/[A-Za-z0-9_.-]+\.(luau|json))", name), name)
-        else:
-            require(name in allow, f"Review and explicitly allow this path: {name}")
+        require(name in allow, f"Review and explicitly allow this path: {name}")
         if name.startswith("src/"):
             require(re.fullmatch(r"src/(Race/\w+|Ride\.client|LocalArcade\.server)\.luau", name), name)
             require(f.stem not in RESERVED and not f.stem.endswith("Data"), f"Generated content: {name}")
