@@ -21,6 +21,24 @@ SUCCESS_NOTE = {"state": "success", "description": "Published place version 5"}
 
 
 class Contracts(unittest.TestCase):
+    def test_only_explicit_dispatch_can_force_a_publish(self):
+        for event in ("workflow_dispatch", "push", "pull_request"):
+            for flag in ("true", "", "false", None):
+                self.assertEqual(deploy.repair_requested(dict(GITHUB_EVENT_NAME=event, REPAIR=flag)),
+                                 event == "workflow_dispatch" and flag == "true")
+
+    @patch("deploy.time.sleep")
+    @patch("roblox.request")
+    def test_retry_safe_ledger_reads_never_replay_unknown_writes(self, request, sleep):
+        ledger = deploy.Ledger("sample", "18")
+        dropped = roblox.RemoteError("api.github.com", 0)
+        request.side_effect = [dropped, {"ok": True}, dropped]
+        self.assertTrue(ledger.api("/deployments")["ok"])
+        with self.assertRaises(roblox.RemoteError):
+            ledger.api("/deployments", {"payload": "test"})
+        self.assertEqual([c.args[1] for c in request.call_args_list], ["GET", "GET", "POST"])
+        sleep.assert_called_once()
+
     def test_event_boundary(self):
         env = dict(GITHUB_ACTIONS="true", GITHUB_REPOSITORY=deploy.REPO, GITHUB_REF="refs/heads/main",
                    GITHUB_EVENT_NAME="push", GITHUB_SHA=SHA, GITHUB_RUN_ID="18")
@@ -141,6 +159,43 @@ class Publishing(unittest.TestCase):
         with self.assertRaises(roblox.Rejected):
             self.publish()
         self.assertEqual(self.gh.status.call_args.args[1],"failure")
+
+    def test_expired_operation_blocks_resend_until_explicit_repair(self):
+        self.gh.previous.return_value = (77, RECORD, {"state":"in_progress","description":OP})
+        gone = roblox.RemoteError(roblox.HOST, 410)
+        self.request.side_effect = [gone, gone, {"path": OP}, SUCCESS]
+        with self.assertRaisesRegex(RuntimeError, "manual repair"):
+            self.publish()
+        self.gh.create.assert_not_called()
+        self.assertIn("version 5", self.publish(repair=True))
+        self.assertEqual([c.args[1] for c in self.request.call_args_list], ["GET", "GET", "PATCH", "GET"])
+        self.gh.status.assert_any_call(77, "error", "Expired operation superseded by manual repair")
+
+    def test_ledger_outage_cannot_be_mistaken_for_an_expired_operation(self):
+        self.gh.previous.return_value = (77, RECORD, {"state":"in_progress","description":OP})
+        self.request.side_effect = [SUCCESS]
+        self.gh.status.side_effect = roblox.RemoteError("api.github.com", 404)
+        with self.assertRaises(roblox.RemoteError):
+            self.publish(repair=True)
+        self.gh.create.assert_not_called()
+        self.assertEqual(self.request.call_count, 1)
+
+    def test_reconcile_previous_write_before_submitting_new_content(self):
+        older = {**RECORD, "content": "d"*64, "commit": "e"*40}
+        self.gh.previous.return_value = (77, older, {"state":"in_progress","description":OP})
+        self.request.side_effect = [SUCCESS, {"path":OP}, SUCCESS]
+        self.assertIn("version 5", self.publish())
+        self.gh.status.assert_any_call(77, "success", deploy.PREFIX+"5")
+        self.assertEqual([c.args[1] for c in self.request.call_args_list], ["GET","PATCH","GET"])
+
+    def test_interrupted_receipt_resumes_without_writing_twice(self):
+        self.gh.status.side_effect = [None, None, roblox.RemoteError("api.github.com", 503), None]
+        self.request.side_effect = [{"path":OP}, SUCCESS, SUCCESS]
+        with self.assertRaises(roblox.RemoteError):
+            self.publish()
+        self.gh.previous.return_value = (91, RECORD, {"state":"in_progress","description":OP})
+        self.assertIn("No new upload", self.publish())
+        self.assertEqual([c.args[1] for c in self.request.call_args_list], ["PATCH","GET","GET"])
 
     @patch("roblox.time.sleep")
     def test_resume_pending_operation_no_write(self, sleep):

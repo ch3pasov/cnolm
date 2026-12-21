@@ -15,6 +15,7 @@ VERSION = re.compile(r"[1-9][0-9]{0,19}")
 
 class RemoteError(RuntimeError):
     def __init__(self, host, status):
+        self.host = host
         self.status = status
         super().__init__(f"{host}: HTTP {status}" if status else f"{host}: incomplete response")
 

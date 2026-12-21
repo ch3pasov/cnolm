@@ -1,15 +1,38 @@
 """These regressions use only hashes and small synthetic files."""
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 import build
+import check
 import full
 from check import ValidationError, sources
 
 
 class LocalContent(unittest.TestCase):
+    def test_staged_bytes_are_reviewed_even_if_worktree_changed_again(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            (root / ".gitignore").write_text("!/.gitignore\n!/candidate.luau\n")
+            file = root / "candidate.luau"
+            file.write_text("a"*160)
+            subprocess.run(["git", "add", ".gitignore", "candidate.luau"], cwd=root, check=True)
+            file.write_text("return true")
+            with patch.object(check, "ROOT", root):
+                self.assertIn("candidate.luau", check.sources())
+                with self.assertRaisesRegex(ValidationError, "encoded data"):
+                    check.check_index()
+
+    def test_no_generated_modules_binaries_or_private_credentials(self):
+        for path, data in [("src/Race/Tomb.luau", b"return {}"), ("src/Race/BodyData.luau", b"return {}"),
+                           ("build/file.rbxl", b"synthetic"), ("test.py", bytes([0])),
+                           ("test.json", b"ghp_" + b"a"*38), ("test.md", b"-" * 3 + b"BEGIN RSA " + b"PRIVATE KEY-----")]:
+            with self.subTest(name=path), self.assertRaises(ValidationError):
+                check.review(path, data, {path})
+
     def test_remote_tree_excludes_every_locked_path(self):
         paths = sources()
         manifest = full.content_lock(paths)

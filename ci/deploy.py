@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import time
 
 from build import OUT, PLACE, UNIVERSE, PROFILE, bundle, candidate, digest, require, sources
 from check import ValidationError
@@ -32,8 +33,16 @@ class Ledger:
 
     def api(self, path, data=None):
         body = None if data is None else json.dumps(data).encode()
-        return roblox.request("api.github.com", "GET" if data is None else "POST",
-                              f"/repos/{REPO}{path}", self.headers, body)
+        # A transient GET is safe to retry. A lost write may already be in
+        # the deployment ledger, so the next run must inspect it first.
+        for attempt in range(3):
+            try:
+                return roblox.request("api.github.com", "GET" if data is None else "POST",
+                                      f"/repos/{REPO}{path}", self.headers, body)
+            except roblox.RemoteError as exc:
+                if data is not None or attempt == 2 or exc.status not in (0, 408, 500, 502, 503, 504):
+                    raise
+                time.sleep(2**attempt)
 
     def current(self, revision):
         info = self.api("")
@@ -88,6 +97,10 @@ def confirm(ledger, identifier, op, key):
     return version
 
 
+def repair_requested(env):
+    return env.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and env.get("REPAIR") == "true"
+
+
 def deploy(ledger, record, data, key, *, repair=False):
     revision = record["commit"]
     if not ledger.current(revision):
@@ -99,9 +112,17 @@ def deploy(ledger, record, data, key, *, repair=False):
         state = status.get("state")
         if state == "in_progress" and roblox.OP.fullmatch(desc):
             require(key, "Missing ROBLOX_API_KEY")
-            version = confirm(ledger, identifier, desc, key)
-            if old["content"] == record["content"]:
-                return f"Confirmed existing Roblox operation, version {version}. No new upload."
+            try:
+                version = confirm(ledger, identifier, desc, key)
+            except roblox.RemoteError as exc:
+                if exc.host != roblox.HOST or exc.status not in (404, 410):
+                    raise
+                if not repair:
+                    raise RuntimeError("Operation expired. Check Creator Hub before a manual repair.") from None
+                ledger.status(identifier, "error", "Expired operation superseded by manual repair")
+            else:
+                if old["content"] == record["content"]:
+                    return f"Confirmed existing Roblox operation, version {version}. No new upload."
         elif state == "success":
             require(desc.startswith(PREFIX) and roblox.VERSION.fullmatch(desc[len(PREFIX):]),
                     "Unrecognized version receipt")
@@ -133,8 +154,7 @@ def main():
     key = env.pop("ROBLOX_API_KEY", "")
     ledger = Ledger(env.pop("GH_TOKEN"), env["GITHUB_RUN_ID"])
     record, data = candidate(OUT, env["GITHUB_SHA"], digest(bundle(sources())))
-    repair = env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and env.get("REPAIR") == "true"
-    message = deploy(ledger, record, data, key, repair=repair)
+    message = deploy(ledger, record, data, key, repair=repair_requested(env))
     print(message)
     with open(env["GITHUB_STEP_SUMMARY"], "a") as fp:
         print(f"### [CNOLM · private {PROFILE}]({DASHBOARD})\n\n{message}\n", file=fp)
