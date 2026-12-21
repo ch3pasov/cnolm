@@ -1,0 +1,165 @@
+local UIS=game:GetService("UserInputService")
+local Http=game:GetService("HttpService")
+local Story=require(script.Parent.Story)
+local StoryView=require(script.Parent.StoryView)
+local Local=require(script.Parent.LocalMeshes)
+local Audio=require(script.Parent.Audio)
+local Station=require(script.Parent.Station)
+local Player={}
+Player.__index=Player
+
+local function prepare(root,state,controls,settings,callback,save)
+	local lite=not settings.full
+	if state.scene=="Finale" then
+		return require(script.Parent.FinaleView).new(root,state,callback,lite,controls.model)
+	end
+	local ok,view=pcall(StoryView.new,root,state,controls,settings,callback,save,lite)
+	if not ok and (not lite or state.shared or state.scene=="Lounge") then
+		warn("CNOLM | Loading lighter character meshes",view)
+		ok,view=pcall(StoryView.new,root,state,controls,settings,callback,save,true,false,true)
+	end
+	if not ok then
+		warn("CNOLM | Using Part characters",view)
+		return StoryView.new(root,state,controls,settings,callback,save,true,true)
+	end
+	return view
+end
+function Player:command(name,slot)
+	local s=self.state
+	if s.scene=="Finale" then
+		if name=="Menu" or (s.ready and (name=="Use" or name=="Skip")) then
+			self.next="Title"
+		elseif name=="Skip" then s:skip() end
+		return
+	end
+	if s.scene=="Intro" then
+		if name=="Use" then s:advanceCard() end
+	elseif name=="Menu" then self.next="Title"
+	elseif name=="Use" then self.pulses[slot]=true
+	elseif name=="Join" and s.count==1 and s.scene=="Lounge" then self.add=true end
+end
+function Player.new(parent,controls,settings,room,level,n,device,ids,saved,course,loungeSeed)
+	local index=Http:JSONDecode(script.Parent.StoryData:WaitForChild("Index").Value)
+	local state=if room=="Finale" then require(script.Parent.Finale).new(index.catalog.ending,level,n,saved)
+		else Story.new(index,room,level,n,ids)
+	local self=setmetatable({parent=parent,controls=controls,settings=settings,state=state,device=device,save=saved,acc=0,pulses={}},Player)
+	self.control=function(name,i) self:command(name,i) end
+	if course then state.shared=true
+	elseif room=="Station" then Local.prepare(nil,true)
+	elseif room=="Lounge" or room=="Finale" then Local.release() end
+	self.view=prepare(parent,state,controls,settings,self.control,saved)
+	if room=="Lounge" then
+		local ok,bar=pcall(require(script.Parent.Bar).new,state,self.view.bank,loungeSeed)
+		if not ok then self.view:destroy() error(bar) end
+		self.bar=bar
+	end
+	if course then
+		-- Finish the largest transient avatar builders before mounting
+		-- the track. The skin and scenery now share immutable resources.
+		local ok,session,random=pcall(course.build)
+		if not ok then self.view:destroy() error(session) end
+		self.course=course
+		course.build,course.sim=nil,session
+		self.station=Station.new(state,session,course.charge,random,self.view.bank)
+		self.view:connect(self.station,course.screens)
+	end
+	self.view.root.Visible=true
+	if room~="Intro" and room~="Finale" then
+		controls:start(n,device)
+		controls:room(state)
+	end
+	Audio.room(room)
+	self:step(0)
+	return self
+end
+function Player:key(name,pad)
+	local group,binding=self.controls.model:find(name)
+	local state=self.state
+	if state.scene=="Intro" then
+		-- PlayerLord.CheckForMenuInput checks either jump key or one
+		-- of the four face buttons, once per press.
+		if binding==5 or (pad and (name=="ButtonA" or name=="ButtonB" or name=="ButtonX" or name=="ButtonY")) then
+			self:command("Use")
+		end
+	elseif name=="M" or name=="ButtonB" then self:command("Menu")
+	elseif state.scene=="Finale" then
+		if name=="R" or name=="ButtonR1" then self:command("Skip")
+		elseif binding==5 or name=="Return" or name=="Space" or name=="ButtonA" or name=="ButtonStart" then self:command("Use") end
+	elseif state.count==1 and state.scene=="Lounge" then
+		if (binding==5 and group==self.controls.model.group[2]) or (pad and name=="ButtonA" and not self.controls.model.slots[pad]) then
+			self:command("Join")
+		end
+	end
+end
+function Player:join()
+	local state=self.state
+	self.add=false
+	if not state:addPlayer() then return end
+	self.controls:start(2,self.device or 1)
+	self.view:add(2,state)
+	state:join(state.actors[2])
+	self.controls:room(state)
+	self.view.root.Parent:SetAttribute("Players",2)
+end
+function Player:step(dt)
+	local state=self.state
+	local controls=self.controls
+	if self.next then return self.next end
+	if self.add then
+		self:join()
+		-- Initialise the new lens this very frame. Don't feed the same
+		-- press to the character picker or advance the room while cloning.
+		dt=0
+	end
+	local touch=UIS.PreferredInput==Enum.PreferredInput.Touch or next(controls.fingers)~=nil
+	local pad=not touch and (controls.usingPad or UIS.PreferredInput==Enum.PreferredInput.Gamepad)
+	local dim=if self.station then self.course.container.AbsoluteSize else self.parent.AbsoluteSize
+	local aspect=math.max(1,dim.X)/math.max(1,dim.Y*.9)
+	if self.bar then
+		local box=self.view.set.AbsoluteSize
+		state.aspect=math.clamp(if box.Y>0 then box.X/box.Y else aspect,.75,16/9)
+		local monitor=self.view.root.AbsoluteSize
+		state.monitor=monitor.X/math.max(1,monitor.Y)
+	end
+	dt=math.min(.16,dt)
+	self.acc+=dt
+	while self.acc+1e-8>=Story.step do
+		self.acc=math.max(0,self.acc-Story.step)
+		if state.scene=="Finale" then
+			state:tick()
+			continue
+		end
+		local inputs={}
+		for i,p in state.actors do
+			local u=controls.model:read(i)
+			if self.pulses[i] then
+				u.press=true
+				self.pulses[i]=nil
+			end
+			inputs[i]=u
+		end
+		state:tick(inputs)
+		if self.station and self.station:tick(inputs,aspect,touch) then
+			self.course.motion(self.course.sim,inputs)
+		end
+		if state.done then
+			if not self.station then return state.done end
+			break
+		end
+	end
+	Audio.story(state)
+	if self.station and self.station.started then Audio.update(self.station.sim,false) end
+	if state.scene~="Intro" and state.scene~="Finale" then
+		controls:room(state)
+		controls:showTouch(touch,true)
+	end
+	self.view:step(state,self.acc,dt,touch,pad)
+	if self.station then
+		if state.done then return state.done end
+		self.view:course(self.course.screens,self.acc,dt,touch,pad,controls.model)
+	end
+end
+function Player:destroy()
+	self.view:destroy()
+end
+return Player
