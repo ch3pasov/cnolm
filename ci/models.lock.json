@@ -1,0 +1,117 @@
+{
+  "format": 1,
+  "modules": {
+    "Baroness.luau": 1,
+    "BodyData.luau": 1,
+    "Choreo/Keys1.luau": 1,
+    "Choreo/Keys2.luau": 1,
+    "Choreo/Keys3.luau": 1,
+    "Choreo/Keys4.luau": 1,
+    "Choreo/Keys5.luau": 1,
+    "Choreo/Keys6.luau": 1,
+    "Choreo/Keys7.luau": 1,
+    "ContactData/L0_1.luau": 1,
+    "ContactData/L0_4.luau": 1,
+    "ContactData/L0_7.luau": 1,
+    "ContactData/L1_1.luau": 1,
+    "ContactData/L1_4.luau": 1,
+    "ContactData/L2_1.luau": 1,
+    "ContactData/L2_4.luau": 1,
+    "ContactData/L2_7.luau": 1,
+    "ContactData/L3_1.luau": 1,
+    "ContactData/L3_4.luau": 1,
+    "ContactData/L3_7.luau": 1,
+    "ContactData/L4_1.luau": 1,
+    "ContactData/L4_4.luau": 1,
+    "ContactData/L5_1.luau": 1,
+    "ContactData/L5_4.luau": 1,
+    "ContactData/L6_1.luau": 1,
+    "ContactData/L6_10.luau": 1,
+    "ContactData/L6_4.luau": 1,
+    "ContactData/L6_7.luau": 1,
+    "ContactData/L7_1.luau": 1,
+    "ContactData/L7_10.luau": 1,
+    "ContactData/L7_4.luau": 1,
+    "ContactData/L7_7.luau": 2,
+    "ContactData/L8_1.luau": 1,
+    "ContactData/L8_4.luau": 1,
+    "DancerData.luau": 1,
+    "Distance.luau": 1,
+    "Empathy.luau": 3,
+    "Geometry/Chest.luau": 1,
+    "Geometry/Chest1.luau": 1,
+    "Geometry/Column.luau": 1,
+    "Geometry/Column1.luau": 1,
+    "Geometry/Gate.luau": 1,
+    "Geometry/Gate1.luau": 1,
+    "Geometry/Heart.luau": 1,
+    "Geometry/Heart1.luau": 2,
+    "Geometry/Heart2.luau": 2,
+    "Geometry/Heart3.luau": 2,
+    "Geometry/Heart4.luau": 2,
+    "Geometry/Heart5.luau": 2,
+    "Geometry/Heart6.luau": 2,
+    "Geometry/Heart7.luau": 2,
+    "Geometry/Heart8.luau": 2,
+    "Geometry/Phone.luau": 1,
+    "Geometry/Phone1.luau": 1,
+    "Geometry/Wall.luau": 1,
+    "Geometry/Wall1.luau": 2,
+    "LessonClips.luau": 1,
+    "Millennial.luau": 2,
+    "Purgatory.luau": 1,
+    "Relief.luau": 2,
+    "ShellData.luau": 2,
+    "SkeletonData.luau": 1,
+    "SmokeData.luau": 1,
+    "Snake.luau": 3,
+    "SparkData.luau": 1,
+    "SurfaceData.luau": 1,
+    "Tomb.luau": 2,
+    "Training.luau": 2,
+    "VapourData.luau": 1
+  },
+  "packs": [
+    {
+      "count": 95,
+      "digest": "f51937c8a0a38585dc2445b35b4857ff2733a2bca9c502d08a59982a137c5e1a",
+      "name": "Effects"
+    },
+    {
+      "count": 86,
+      "digest": "299a23a74bd39df3cf5afeee12f7dab77e10c5d46e2b1ff06740e7022b8c2ca0",
+      "name": "Routes0to4"
+    },
+    {
+      "count": 66,
+      "digest": "c8b0e6cf1bd55d22e83df26b5af910aadb6c700fab4f8633561f76cc7f6c89cb",
+      "name": "Routes5to8"
+    },
+    {
+      "count": 122,
+      "digest": "a3c70dad78844ff93df512784ed118640be01dfeefa3c36dcc4d93b6d8936706",
+      "name": "StoryAtoM"
+    },
+    {
+      "count": 174,
+      "digest": "ff444f047503320bfc6270251bdbf396861123fd3cde6aa846d8b925e700a42a",
+      "name": "StoryNtoZ"
+    },
+    {
+      "count": 215,
+      "digest": "f48a4272ee7e38d4602187d7466340af2d6ba4507e021c4997f8341ff078b0ae",
+      "name": "Surfaces"
+    },
+    {
+      "count": 88,
+      "digest": "16b65d44f06ff6ac227da479b3370af4037f303c2e27476b6e1780d1f02ada97",
+      "name": "Tables"
+    },
+    {
+      "count": 107,
+      "digest": "14555fe0b458bc1f6703aafeaa59e475e27d18247e43824c8b50ac03210df33f",
+      "name": "Title"
+    }
+  ],
+  "source": "525c8100b8794620f99577a92cef0bdb6229328b39a529e7207a63004874ab94"
+}

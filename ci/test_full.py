@@ -19,7 +19,7 @@ class LocalContent(unittest.TestCase):
         self.assertGreater(len(manifest), 900)
         # The integration course has stub data interfaces with five overlapping
         # names. None of the original data, even those modules, can be in it.
-        cloud = build.bundle(paths)
+        cloud = build.range_files(paths)
         overlap = {name for name in manifest if "Race/" + name in cloud}
         self.assertEqual(overlap, {"BodyData.luau", "LessonClips.luau", "ShellData.luau",
                                    "SkeletonData.luau", "SparkData.luau"})
@@ -57,10 +57,10 @@ class LocalContent(unittest.TestCase):
 
     def test_digest_ignores_docs_and_tracks_runtime(self):
         paths = sources()
-        files = build.bundle(paths)
+        files = build.range_files(paths)
         identity = build.digest(files)
-        self.assertEqual(identity, build.digest(build.bundle(reversed(paths))))
-        self.assertEqual(identity, build.digest(build.bundle([p for p in paths if p.startswith(("src/", "cloud/"))])))
+        self.assertEqual(identity, build.digest(build.range_files(reversed(paths))))
+        self.assertEqual(identity, build.digest(build.range_files([p for p in paths if p.startswith(("src/", "cloud/"))])))
         for changed in ("Race/Chassis.luau", "Race/Controls.luau", "Ride.client.luau",
                         "LocalArcade.server.luau", "RangeClient.client.luau", "project.json"):
             with self.subTest(name=changed):
@@ -68,7 +68,7 @@ class LocalContent(unittest.TestCase):
 
     def test_duplicate_module_rejected(self):
         with self.assertRaises(ValidationError):
-            build.bundle(["src/Race/Range.luau", "cloud/Range.luau"])
+            build.range_files(["src/Race/Range.luau", "cloud/Range.luau"])
 
 
 if __name__ == "__main__":

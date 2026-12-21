@@ -137,7 +137,7 @@ def main():
     message = deploy(ledger, record, data, key, repair=repair)
     print(message)
     with open(env["GITHUB_STEP_SUMMARY"], "a") as fp:
-        print(f"### [CNOLM · private range]({DASHBOARD})\n\n{message}\n", file=fp)
+        print(f"### [CNOLM · private {PROFILE}]({DASHBOARD})\n\n{message}\n", file=fp)
         print(f"Commit `{record['commit']}`  \nContent `{record['content']}`  \nBinary `{record['sha256']}`", file=fp)
 
 

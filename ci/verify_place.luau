@@ -4,26 +4,54 @@ local api=require("@lune/roblox")
 local luau=require("@lune/luau")
 local args=require("@lune/process").args
 local dm=api.deserializePlace(fs.readFile("CNOLM.rbxl"))
+local linked=args[3]=="linked"
+assert(linked or args[3]=="range")
 local store=dm:GetService("ReplicatedStorage")
 local server=dm:GetService("ServerScriptService")
-local starter=dm:GetService("StarterPlayer").StarterPlayerScripts
-local archive=dm:GetService("ServerStorage").Preservation
+local private=dm:GetService("ServerStorage")
+local player=dm:GetService("StarterPlayer")
+local starter=player.StarterPlayerScripts
 local marker=store.CNOLMRelease
 assert(marker.Value==args[1] and marker:GetAttribute("Fingerprint")==args[2])
-assert(marker:GetAttribute("Profile")=="range")
+assert(marker:GetAttribute("Profile")==args[3])
 assert(server.LocalArcade:IsA("Script") and not server.LocalArcade.Disabled)
-assert(starter.RangeClient:IsA("LocalScript") and not starter.RangeClient.Disabled)
-assert(archive.Ride:IsA("LocalScript"))
-local expected={
-	[server.LocalArcade]="LocalArcade.server.luau",
-	[starter.RangeClient]="RangeClient.client.luau",
-	[archive.Ride]="Ride.client.luau",
-}
-for _,filename in fs.readDir("Race") do
-	local name=assert(filename:match("^([%w_]+)%.luau$"))
-	local obj=store.Race:FindFirstChild(name)
-	assert(obj and obj:IsA("ModuleScript"),"Missing module "..name)
-	expected[obj]="Race/"..filename
+local expected={[server.LocalArcade]="LocalArcade.server.luau"}
+local structure={[store]=true,[server]=true,[private]=true,[player]=true,[starter]=true,
+	[marker]=true,[dm:GetService("Workspace")]=true}
+local function modules(folder,path)
+	assert(folder.ClassName=="Folder")
+	structure[folder]=true
+	for _,file in fs.readDir(path) do
+		local full=path.."/"..file
+		if fs.isDir(full) then
+			modules(folder[file],full)
+		else
+			local name=assert(file:match("^([%w_]+)%.luau$"))
+			assert(folder[name].ClassName=="ModuleScript")
+			expected[folder[name]]=full
+		end
+	end
+end
+if linked then
+	assert(not store:FindFirstChild("Race"))
+	assert(starter.Ride.ClassName=="LocalScript" and not starter.Ride.Disabled)
+	expected[starter.Ride]="Ride.client.luau"
+	modules(private.Race,"Race")
+	local loader=server.Content
+	assert(loader.ClassName=="Folder" and loader.Load.ClassName=="Script" and not loader.Load.Disabled)
+	structure[loader]=true
+	expected[loader.Load]="Server/Load.server.luau"
+	for _,name in {"Mount","Versions"} do
+		assert(loader[name].ClassName=="ModuleScript")
+		expected[loader[name]]="Server/"..name..".luau"
+	end
+else
+	assert(starter.RangeClient.ClassName=="LocalScript" and not starter.RangeClient.Disabled)
+	expected[starter.RangeClient]="RangeClient.client.luau"
+	assert(private.Preservation.ClassName=="Folder" and private.Preservation.Ride.ClassName=="LocalScript")
+	structure[private.Preservation]=true
+	expected[private.Preservation.Ride]="Ride.client.luau"
+	modules(store.Race,"Race")
 end
 local scripts=0
 for _,obj in dm:GetDescendants() do
@@ -33,10 +61,9 @@ for _,obj in dm:GetDescendants() do
 		luau.compile(obj.Source)
 		expected[obj]=nil
 		scripts+=1
-	elseif obj:IsA("ValueBase") or obj:IsA("BasePart") or obj:IsA("Sound") or obj:IsA("Decal")
-		or obj:IsA("SurfaceAppearance") or obj:IsA("Animation") then
-		assert(obj==marker,"Unexpected content: "..obj.Name)
+	else
+		assert(structure[obj],"Unexpected object: "..obj:GetFullName())
 	end
 end
 assert(next(expected)==nil and scripts>=150)
-print("Artifact check",scripts,"sources matched, private range only")
+print("Artifact check",scripts,"sources matched, code only,",args[3])

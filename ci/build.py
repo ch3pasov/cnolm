@@ -9,11 +9,12 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from check import ROOT, sources, require, run
+import linked
 
 OUT = ROOT / "build/Cloud"
 PLACE = 94537388263215
 UNIVERSE = 10792381597
-PROFILE = "range"
+PROFILE = linked.PROFILE
 
 
 def sha(data):
@@ -21,6 +22,13 @@ def sha(data):
 
 
 def bundle(files):
+    if PROFILE == "linked":
+        layout, entries = linked.config()
+        return linked.linked_files(files, layout, entries)
+    return range_files(files)
+
+
+def range_files(files):
     staged = {}
     for name in sorted(files):
         if name.startswith("src/"):
@@ -57,12 +65,12 @@ def digest(files):
     return sha(json.dumps(items, sort_keys=True, separators=(",", ":")).encode())
 
 
-def prepare(work, files, revision, content):
+def prepare(work, files, revision, content, *, profile=PROFILE):
     project = json.loads(files["project.json"])
     storage = project["tree"]["ReplicatedStorage"]
     storage["CNOLMRelease"] = {
         "$className": "StringValue", "$properties": {"Value": revision},
-        "$attributes": {"Fingerprint": content, "Profile": PROFILE},
+        "$attributes": {"Fingerprint": content, "Profile": profile},
     }
     for name, data in files.items():
         if name == "project.json":
@@ -96,9 +104,9 @@ def revision():
     return commit if not changes.returncode else "local-" + commit
 
 
-def inspect_binary(work, revision, content):
+def inspect_binary(work, revision, content, *, profile=PROFILE):
     (work / "verify_place.luau").write_bytes((ROOT / "ci/verify_place.luau").read_bytes())
-    run("lune", "run", "verify_place", revision, content, cwd=work)
+    run("lune", "run", "verify_place", revision, content, profile, cwd=work)
 
 
 def verify_artifact(folder, paths):
@@ -122,16 +130,32 @@ def main():
     parser.add_argument("--verify", type=Path, help="Check a downloaded Actions artifact instead of building")
     args = parser.parse_args()
     paths = sources()
+    layout, entries = linked.config()
     if args.verify:
         verify_artifact(args.verify, paths)
         return
+    # Compile the real loader and all typed readers in a disposable folder,
+    # even before the private models have approved Roblox version IDs.
+    if PROFILE == "range":
+        shell = linked.linked_files(paths, layout, entries, offline=True)
+        with TemporaryDirectory(prefix="cnolm-dry-run-") as stage:
+            check = Path(stage)
+            prepare(check, shell, "offline", digest(shell), profile="linked")
+            run("rojo", "build", "cloud.project.json", "-o", "CNOLM.rbxl", cwd=check)
+            inspect_binary(check, "offline", digest(shell), profile="linked")
     files = bundle(paths)
     content = digest(files)
     commit = revision()
     with TemporaryDirectory(prefix="cnolm-cloud-") as dest:
         work = Path(dest)
         prepare(work, files, commit, content)
-        run("lune", "run", "range_test", cwd=work)
+        if PROFILE == "range":
+            run("lune", "run", "range_test", cwd=work)
+        else:
+            with TemporaryDirectory(prefix="cnolm-range-") as stage:
+                practice = Path(stage)
+                prepare(practice, range_files(paths), commit, content, profile="range")
+                run("lune", "run", "range_test", cwd=practice)
         run("rojo", "build", "cloud.project.json", "-o", "CNOLM.rbxl", cwd=work)
         inspect_binary(work, commit, content)
         place = (work / "CNOLM.rbxl").read_bytes()
