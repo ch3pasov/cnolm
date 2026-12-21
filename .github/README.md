@@ -1,9 +1,76 @@
-# CNOLM
+# CNOLM · Roblox
 
-Private Roblox project for the Luau port. The [Roblox experience](https://create.roblox.com/dashboard/creations/experiences/10792381597/overview) is private. The full preservation build stays local.
+[![Проверки и доставка](https://github.com/ch3pasov/cnolm/actions/workflows/roblox.yml/badge.svg)](https://github.com/ch3pasov/cnolm/actions/workflows/roblox.yml)
 
-## Source and content
+[Приватный заезд](https://play.roblox.com/games/start?placeId=94537388263215) · [Creator Hub](https://create.roblox.com/dashboard/creations/experiences/10792381597/overview) · [История обновлений](https://github.com/ch3pasov/cnolm/deployments) · [Как собрать полную игру](#полная-игра)
 
-The code here shares the local client's simulation, controls, rendering and scene logic. Original level exports, recordings, geometry, textures, music, archives and compiled places are excluded. The [Windows archive](https://archive.org/details/CNOLMWin) is a reference. Its availability does not establish redistribution rights.
+**В Roblox сейчас одна проверочная трасса.** Войдите как владелец проекта. На трассе работают общие модули управления, камеры, столкновений, прыжка, ускорения и видеосигнала. Город, машина и препятствия сделаны специально для проверки доставки. Вступление, реальные трассы, герои, музыка и финал доступны в полной локальной сборке.
 
-Install the versions pinned in `rokit.toml` and run the input and projection checks with `lune run tests/controls`, `lune run tests/mobile`, `lune run tests/frustum` and `lune run tests/grip_rows`. Only add reviewed source files to the allowlist in `.gitignore`.
+| Действие | Клавиатура | Геймпад |
+| --- | --- | --- |
+| Направление | W A S D | Левый стик |
+| Прыжок | C | A |
+| Ускорение в прыжке | Отпустить и снова удерживать C | Отпустить и снова удерживать A |
+| Нырок | V | X |
+| Начать проверочный заезд заново | R | Y |
+
+На сенсорном экране есть стик, две кнопки и значок перезапуска. После обновления начните новую игровую сессию. CI не перезапускает работающие серверы.
+
+## Как выпустить изменение
+
+1. Измените [игровой код](../src) или [проверочную сцену](../cloud). Для нового файла добавьте явное исключение в [список разрешённых путей](../.gitignore). Исходные данные, записи экрана, архивы и готовые места в репозиторий не входят.
+2. Подготовьте выбранные файлы через `git add`, посмотрите `git diff --cached` и выполните проверки ниже. Для обычного редактирования через GitHub достаточно дождаться зелёной проверки в pull request.
+3. Отправьте коммит в `main` или влейте проверенный pull request. [Actions](https://github.com/ch3pasov/cnolm/actions) заново компилирует Luau, прогоняет тестовый заезд и проверяет скрипты в готовом двоичном файле. На pull request задача доставки отключена.
+4. Откройте итог запуска. Строка **Roblox confirmed** содержит номер версии, полученный от Roblox. **Unchanged** означает, что та же игровая сборка уже подтверждена. Правка документации и повторный запуск больше ничего в Roblox не отправляют. Изменения в модулях, которые использует только полная версия, видны при локальной сборке.
+
+### Локальная проверка
+
+Установите Python 3.9 или новее, Git с поддержкой `ls-files --format`, Rojo и Lune из [rokit.toml](../rokit.toml). В корне рабочего дерева выполните команды.
+
+```sh
+python3 -m unittest discover -s ci -p 'test_*.py'
+python3 ci/check.py
+python3 ci/build.py
+```
+
+Файл для Studio появится в `build/Cloud/CNOLM.rbxl`, рядом будет `receipt.json`. Первая проверка кода читает и Git-индекс, и рабочую копию. Запускайте её до отправки коммита. Файл `default.project.json` описывает полную версию и требует восстановленных локальных данных.
+
+У каждого запуска на `main` есть приватный архив на 10 дней. Внутри находятся place и его контрольные суммы. Чтобы проверить распакованный архив без ключа, укажите папку, в которой находятся оба файла.
+
+```sh
+python3 ci/build.py --verify /path/to/artifact
+```
+
+Код сверяется с текущей рабочей копией. Если отпечаток игры совпал с предыдущей доставкой, номер коммита в активной версии может быть старше последнего коммита документации. Смотрите журнал доставки, чтобы отличить созданный архив от действительно отправленного.
+
+## Полная игра
+
+Нужен один локальный источник данных. Подойдёт уже проверенная полная сборка CNOLM для Roblox или каталог `src/Race` с восстановленными материалами. Исходный [Windows-архив](https://archive.org/details/CNOLMWin) служит эталоном. Сам ZIP нельзя подставить вместо подготовленного набора данных.
+
+```sh
+python3 ci/full.py --media /path/to/previous/CNOLM.rbxl
+```
+
+В старом рабочем дереве достаточно `python3 ci/full.py`. Дополнительный флаг `--artifact /path/to/artifact` сверяет движок с архивом Actions. Сборщик читает только 934 входных объекта из [списка контрольных сумм](../ci/content.lock.json). Код берёт из текущей версии Git. Облегчённая версия и неполные наборы не подходят.
+
+Откройте `build/Full/CNOLM.rbxl` в Studio, нажмите **F5** и выберите **Play**. Получится автономный файл с баром, тремя героями, обучением, восемью основными трассами, аранжировками и финалом. Оригинальный микс для Mac остаётся у локального запускающего приложения. Исходный файл и рабочий `Play.command` сборщик не изменяет.
+
+### Как используются ранее загруженные материалы
+
+Рабочий профиль задаёт [versions.json](../ci/versions.json). Сейчас это `range` с пустой таблицей. Одна только доступность архива не подтверждает права на размещение. До передачи материалов нужны правовое основание по [разделам 3.1 и 3.2 правил Roblox](https://en.help.roblox.com/hc/en-us/articles/115004647846-Roblox-Terms-of-Use), проверка содержания и отдельное решение владельца о выпуске. [Бен Эспозито описывает свою работу над оригиналом](https://www.torahhorse.com/index.php/work/crap-no-one-loves-me/).
+
+- Команда `python3 ci/pack.py --media /path/to/previous/CNOLM.rbxl` локально собирает восемь моделей без исполняемых скриптов. Затем она открывает их снова и проверяет восстановленные значения. Никаких сетевых запросов к Roblox команда не делает. В `build/Content/plan.json` статус `reuse` отмечает зарегистрированную версию, `unregistered` указывает на отсутствующую запись.
+- После согласования материалов и проверки их модерации укажите для каждого `digest` из плана соответствующий **числовой ID версии модели** в таблице `versions`. ID объекта и ID версии различаются. Храните прежние сопоставления для отката. Смена содержимого одного набора даст новый отпечаток только этому набору. Если меняются исходные данные, сначала проверьте новый список размеров и SHA-256, затем сравните пересобранный `build/Content/models.lock.json` с [ожидаемыми наборами](../ci/models.lock.json).
+- После регистрации всех версий и проверки доступа к [Mesh / Image APIs](https://create.roblox.com/docs/reference/engine/classes/EditableMesh) можно отдельно переключить `profile` на `linked`. Полный клиент запускается с кодом из Git. Сервер [загружает указанные версии моделей](https://create.roblox.com/docs/reference/engine/classes/InsertService#LoadAssetVersion), проверяет содержимое и передаёт клиенту только данные. Неполная конфигурация блокирует сборку. Работу с настоящими ID, время первого входа и лимиты памяти ещё предстоит проверить в закрытом Player.
+- [Workflow](workflows/roblox.yml) обновляет один существующий place. В нём нет загрузчика медиа, изменения аудитории или автоматического заполнения [возрастной анкеты](https://create.roblox.com/docs/production/promotion/content-ratings).
+
+## Восстановление
+
+| Что произошло | Что делать |
+| --- | --- |
+| Регрессия после коммита | Откатите нужный игровой коммит через `git revert` и отправьте результат в `main`. При возврате к предыдущей версии CI сравнит её с последней доставленной. |
+| Неясно, завершилась ли операция | Запустите workflow заново с выключенным `repair`. Если ID операции сохранён, CI сначала проверит его. При неизвестном результате сверьте историю версий в Creator Hub. |
+| Игра изменена из Studio или подтверждена недоставка | Откройте **Actions → CNOLM → Run workflow** на `main`. Включайте `repair` только после ручной сверки. Он может принудительно создать ещё одну версию. |
+| Ошибка 401 или 403 | Проверьте ключ **CNOLM GitHub Actions** в Creator Hub. По [правилам Roblox](https://create.roblox.com/docs/cloud/auth/api-keys) ключ может отключиться через 60 дней без использования или обновления. Замену храните только в [Actions Secrets](https://github.com/ch3pasov/cnolm/settings/secrets/actions) под именем `ROBLOX_API_KEY`. |
+
+[Доставка](https://create.roblox.com/docs/cloud/guides/usage-place-publishing) настроена на приватный `ch3pasov/cnolm`, universe `10792381597`, place `94537388263215`. Ключ ограничен `universe:publish` для этой игры. Видимость игры контролируется в Creator Hub. Изменение кода не переводит игру в публичный режим.
