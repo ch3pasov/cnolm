@@ -44,12 +44,7 @@ local S,O=UDim2.fromScale,UDim2.fromOffset
 local rgb=Color3.fromRGB
 local ink,mint,pink,gold,white=rgb(19,10,45),rgb(87,255,207),rgb(255,67,148),rgb(255,203,77),rgb(255,247,232)
 local bold,mono=Enum.Font.GothamBlack,Enum.Font.RobotoMono
-local function ui(class,parent,props)
-	local o=Instance.new(class)
-	for k,v in props do o[k]=v end
-	o.Parent=parent
-	return o
-end
+local ui=require(script.Parent.Widget)
 local function rect(parent,x,y,w,h,c,alpha)
 	return ui("Frame",parent,{Position=S(x,y),Size=S(w,h),BackgroundColor3=c,BackgroundTransparency=alpha or 0,BorderSizePixel=0})
 end
