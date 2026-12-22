@@ -12,6 +12,9 @@ do
 			warn("CNOLM content unavailable",marker.Value)
 			local overlay=Instance.new("ScreenGui")
 			overlay.Name="LoadFailure"
+			overlay.IgnoreGuiInset=true
+			overlay.DisplayOrder=20
+			overlay.ResetOnSpawn=false
 			local label=Instance.new("TextLabel")
 			label.Size=UDim2.fromScale(1,1)
 			label.BackgroundColor3=Color3.fromRGB(20,12,35)

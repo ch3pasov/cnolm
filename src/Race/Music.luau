@@ -1,4 +1,4 @@
--- Self-contained transcription for Studio places without the Mac player.
+-- Self-contained transcription for Roblox clients without the Mac player.
 -- Static Roblox assets supply the instruments. A pitch change keeps the
 -- current loop running. Resetting TimePosition on every note adds clicks.
 local Run=game:GetService("RunService")
@@ -26,16 +26,22 @@ local function voice(parent,i,noise)
 	a.Name=if noise then "Percussion"..noise else "Note"..i
 	a.Volume=0
 	a.Looping=true
-	local offset,length=5446,489
+	-- Inclusive sample positions. Match both value and slope across the
+	-- splice. The two percussion bands used to replay the SAME 50 ms cut
+	-- with a large hard step, repeated 20 and 58 times per second.
+	local first,last,rate=5391,5880,48000
 	if noise then
 		a.Asset="rbxasset://sounds/action_swim.mp3"
-		offset,length=43175,2400
+		rate=44100
+		if noise==1 then first,last=31793,46480 else first,last=96759,114672 end
 		a.PlaybackSpeed=if noise==1 then 1 else 2.9
 	else a.Asset="rbxasset://sounds/volume_slider.ogg" end
-	a.LoopRegion=NumberRange.new(offset/48000,(offset+length)/48000)
+	local region=NumberRange.new(first/rate,last/rate)
+	a.PlaybackRegion=region
+	a.LoopRegion=region
 	a.Parent=parent
 	wire(a,parent)
-	a.TimePosition=offset/48000
+	a.TimePosition=region.Min
 	a:Play()
 	return a
 end
@@ -59,11 +65,21 @@ local function release(deck)
 	if deck then deck.bus:Destroy() end
 end
 function Music.new(output)
-	local self=setmetatable({bank=Media.new(script.Parent:WaitForChild("Notation")),
-		output=bus(output,"Music"),target=1},Music)
+	local bank=Media.new(script.Parent:WaitForChild("Notation"))
+	-- Keep headroom for simultaneous impacts, decks and continuous layers.
+	-- There is only one path from the summed signal to the device.
+	local limiter=Instance.new("AudioLimiter")
+	limiter.Name="PeakGuard"
+	limiter.MaxLevel=-3
+	limiter.Release=.08
+	limiter.Parent=output
+	wire(limiter,output)
+	local sum=bus(limiter,"Mix")
+	sum.Volume=.80
+	local self=setmetatable({bank=bank,master=limiter,output=bus(sum,"Music"),target=1},Music)
 	self.output.Volume=1
 	self.fx=Effects.new(self.bank)
-	self.effectsBus=bus(output,"Effects")
+	self.effectsBus=bus(sum,"Effects")
 	self.effectsBus.Volume=1
 	self.instruments={}
 	local n=self.bank.index.tones
@@ -121,14 +137,28 @@ function Music:start(slot)
 	local song=index.songs[slot] or index.ambience[slot]
 	local name=song[1]
 	local bytes=self.bank:buffer(name)
+	release(self.previous)
+	self.previous=nil
+	local old=self.current
+	if old and old.bus.Name==name then
+		-- Retry re-arms the same song. Reuse its players; crossfading
+		-- two playheads of it produced a second, time-shifted melody.
+		old.bus.Volume=0
+		old.start,old.song,old.frame=os.clock(),song,nil
+		self.output:SetAttribute("Slot",slot)
+		apply(old,0)
+		return
+	end
+	if old then
+		old.exitLevel=old.bus.Volume
+		self.previous=old
+	end
 	local nextBus=bus(self.output,name)
 	local voices={}
 	for i=1,index.tones+2 do
 		voices[i]=voice(nextBus,i,if i>index.tones then i-index.tones else nil)
 	end
 	local start=os.clock()
-	release(self.previous)
-	self.previous=self.current
 	self.current={bus=nextBus,voices=voices,index=index,song=song,start=start,bytes=bytes}
 	self.output:SetAttribute("Track",name)
 	self.output:SetAttribute("Slot",slot)
@@ -150,20 +180,20 @@ function Music:update(now,dt)
 	deck.bus.Volume=level
 	local old=self.previous
 	if old then
-		if secondary<=0 then
+		local prev,_,_,ended=A.frame(old.index,old.song,math.max(0,now-old.start),self.target)
+		if secondary<=0 or ended or old.exitLevel<=0 then
 			release(old)
 			self.previous=nil
 		else
-			local prev=A.frame(old.index,old.song,now-old.start)
 			apply(old,prev)
-			old.bus.Volume=secondary
+			-- A transition during fade-in must not turn the old deck up.
+			old.bus.Volume=math.min(old.bus.Volume,secondary,old.exitLevel*secondary/self.target)
 		end
 	end
 end
 function Music:destroy()
 	self.step:Disconnect()
-	self.output:Destroy()
-	self.effectsBus:Destroy()
+	self.master:Destroy()
 	self.current,self.previous=nil,nil
 end
 return Music

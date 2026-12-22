@@ -86,6 +86,10 @@ local function run(scenario)
         return rows
     end
     call(folder.Load)
+    local pages=0
+    for _,spec in rows do pages+=spec.count end
+    assert(marker:GetAttribute("Pages")==pages)
+    assert(marker:GetAttribute("Verified")== (if scenario=="retry" then pages else rows[1].count))
     local race=storage:FindFirstChild("Race")
     local ride=place:GetService("StarterPlayer").StarterPlayerScripts.Ride
     assert(ride.Source:sub(1,#gate)==gate)

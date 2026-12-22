@@ -33,6 +33,10 @@ local function modules(folder,path)
 	end
 end
 if linked then
+	local first=dm:GetService("ReplicatedFirst")
+	assert(first.Boot.ClassName=="LocalScript" and not first.Boot.Disabled)
+	structure[first]=true
+	expected[first.Boot]="Boot.client.luau"
 	assert(not store:FindFirstChild("Race"))
 	assert(starter.Ride.ClassName=="LocalScript" and not starter.Ride.Disabled)
 	expected[starter.Ride]="Ride.client.luau"

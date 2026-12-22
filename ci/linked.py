@@ -82,6 +82,7 @@ def linked_files(paths, layout, entries, *, offline=False):
     """Build only readers, server code and numeric references to existing models."""
     staged = {n[4:]: (ROOT / n).read_bytes() for n in paths if n.startswith("src/")}
     server = "Server/"
+    staged["Boot.client.luau"] = (ROOT / "delivery/Boot.client.luau").read_bytes()
     staged["Race/Decode.luau"] = (ROOT / "delivery/Decode.luau").read_bytes()
     for filename in ("Mount.luau", "Load.server.luau"):
         staged[server + filename] = (ROOT / "delivery" / filename).read_bytes()
@@ -104,6 +105,7 @@ def linked_files(paths, layout, entries, *, offline=False):
         staged[dest] = f"return require({base}.Decode).module(script,{n})\n".encode()
     project = json.loads((ROOT / "default.project.json").read_bytes())
     tree = project["tree"]
+    tree["ReplicatedFirst"] = {"Boot": {"$path": "Boot.client.luau"}}
     tree["ReplicatedStorage"] = {"$className": "ReplicatedStorage"}
     tree["ServerStorage"] = {"Race": {"$path": "Race"}}
     tree["ServerScriptService"] = {

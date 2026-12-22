@@ -37,12 +37,14 @@
 !/ci/test_publish.py
 !/ci/test_studio_cloud.py
 !/ci/model_test.luau
+!/ci/client_test.luau
 !/delivery/
 /delivery/*
 !/delivery/Decode.luau
 !/delivery/Mount.luau
 !/delivery/Load.server.luau
 !/delivery/Gate.luau
+!/delivery/Boot.client.luau
 !/ci/full.py
 !/ci/test_full.py
 !/ci/receive.py

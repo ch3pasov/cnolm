@@ -36,7 +36,14 @@ local function load(spec)
 end
 local function prepare()
 	assert(#sources>0 and not Replicated:FindFirstChild("Race"),"Unexpected server state")
-	for _,entry in sources do load(entry) end
+	local total,done=0,0
+	for _,entry in sources do total+=entry.count end
+	marker:SetAttribute("Pages",total)
+	for _,entry in sources do
+		load(entry)
+		done+=entry.count
+		marker:SetAttribute("Verified",done)
+	end
 	race:SetAttribute("ReadyCount",#race:GetDescendants())
 	race.Parent=Replicated
 end
