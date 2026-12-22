@@ -39,6 +39,9 @@
 !/delivery/Gate.luau
 !/ci/full.py
 !/ci/test_full.py
+!/ci/receive.py
+!/ci/receive.luau
+!/ci/test_receive.py
 !/cloud/
 /cloud/*
 !/cloud/CrashDummy.luau
@@ -67,6 +70,7 @@
 /tools/*
 !/tools/build.luau
 !/tools/routes.luau
+!/tools/sound-place.luau
 
 # Only reviewed runtime code goes to GitHub. In particular, *.luau can also
 # be generated geometry, course data or keyframes. Never add src/ wholesale.
