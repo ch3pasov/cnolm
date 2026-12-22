@@ -78,6 +78,17 @@ local status=typeLine(card,"L O A D I N G",0,348,440,24,16,Enum.Font.RobotoMono,
 boot.Parent=gui
 first:RemoveDefaultLoadingScreen()
 
+-- The mixer adopts these exact players. Neither decoding nor a missing
+-- permission is allowed to hold up the first frame.
+local warmClips={}
+local warm
+if next(warmClips) then
+	warm=make("Folder",game:GetService("SoundService"),{Name="CNOLMOpeningAudio"})
+	for name,id in warmClips do
+		make("AudioPlayer",warm,{Name=name,Volume=0,AutoLoad=true,Asset="rbxassetid://"..id})
+	end
+end
+
 -- Server verification, replication, and first usable scene. The moving
 -- highlight is independent of progress, so a slow request never fakes 100%.
 local start=os.clock()
@@ -119,4 +130,5 @@ while boot.Parent do
 	task.wait(.06)
 end
 resized:Disconnect()
+if warm then warm:Destroy() end
 boot:Destroy()

@@ -1,6 +1,5 @@
--- The launcher opts its dedicated local build into the original soundtrack.
--- The standalone place uses measured notes with two local Roblox samples.
--- If the arrangement cannot load, keep the small stock effects available.
+-- The dedicated local build has its own player. In Roblox, Music selects
+-- a verified recording or the corresponding arrangement for each cue.
 local Score=require(script.Parent.Score)
 local Audio={}
 local sounds={}
@@ -80,8 +79,9 @@ function Audio.configure(options,action)
 	end
 	if action and action~="music" and action~="starting" then play("SELECT") end
 end
-function Audio.room(room)
+function Audio.room(room,level)
 	score:room(room,os.clock())
+	if music and room=="Station" then music:prime(tostring(level)) end
 end
 local fallback={phone="CHECKPOINT",glass="SHATTER",launch="LAND",actorDive="JUMP"}
 function Audio.story(state)

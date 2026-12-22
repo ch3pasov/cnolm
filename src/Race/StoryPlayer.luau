@@ -68,7 +68,7 @@ function Player.new(parent,controls,settings,room,level,n,device,ids,saved,cours
 		controls:start(n,device)
 		controls:room(state)
 	end
-	Audio.room(room)
+	Audio.room(room,level)
 	self:step(0)
 	return self
 end

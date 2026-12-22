@@ -1,10 +1,11 @@
--- Self-contained transcription for Roblox clients without the Mac player.
+-- Original recordings and a per-clip fallback for unavailable assets.
 -- Static Roblox assets supply the instruments. A pitch change keeps the
 -- current loop running. Resetting TimePosition on every note adds clicks.
 local Run=game:GetService("RunService")
 local Media=require(script.Parent.Media)
 local A=require(script.Parent.Arrangement)
 local Effects=require(script.Parent.EffectScore)
+local ids=require(script.Parent.AudioIds)
 local Music={}
 Music.__index=Music
 local function wire(source,target)
@@ -56,7 +57,28 @@ local function voice(parent,i,noise)
 	a:Play()
 	return a
 end
+local function instruments(parent,n)
+	local voices={}
+	for i=1,n+2 do voices[i]=voice(parent,i,if i>n then i-n else nil) end
+	return voices
+end
 local function apply(deck,frame,elapsed)
+	if deck.clip then
+		if deck.clips:play(deck.clip,elapsed or 0,1,1) then
+			if deck.voices then
+				for _,v in deck.voices do v:Destroy() end
+				deck.voices=nil
+				deck.bytes=nil
+			end
+			return
+		end
+		-- Allow a cold CDN request a short head start under the fade.
+		if (elapsed or 0)<.25 then return end
+	end
+	if not deck.voices then
+		deck.bytes=deck.bank:buffer(deck.song[1])
+		deck.voices=instruments(deck.bus,deck.index.tones)
+	end
 	local sample=deck.index[deck.song[1]]
 	local fraction=math.clamp(((elapsed or 0)%sample.duration)*deck.index.tick-frame,0,1)
 	local start=deck.index.stride*frame
@@ -101,18 +123,28 @@ function Music.new(output)
 	sum.Volume=.80
 	local self=setmetatable({bank=bank,master=limiter,output=bus(sum,"Music"),target=1},Music)
 	self.output.Volume=1
-	self.fx=Effects.new(self.bank)
 	self.effectsBus=bus(sum,"Effects")
 	self.effectsBus.Volume=1
-	self.instruments={}
-	local n=self.bank.index.tones
-	for i=1,n+2 do
-		self.instruments[i]=voice(self.effectsBus,i,if i>n then i-n else nil)
+	if next(ids) then
+		self.clips=require(script.Parent.Recordings).new(ids,self.effectsBus,wire)
+		self.clips:prime("sfxintro")
+		self.clips:prime("sfxarcane")
+	else
+		self.instruments=instruments(self.effectsBus,self.bank.index.tones)
 	end
+	self.fx=Effects.new(self.bank,self.clips)
 	self.step=Run.Heartbeat:Connect(function(dt)
 		self:update(os.clock(),dt)
 	end)
 	return self
+end
+function Music:prime(slot)
+	if not self.clips then return end
+	local index=self.bank.index
+	local song=index.songs[slot] or index.ambience[slot]
+	if song and not (self.current and self.current.bus.Name==song[1]) then
+		self.clips:prime(song[1])
+	end
 end
 function Music:volume(setting,sfx)
 	self.target=math.clamp(setting*.1,0,1)
@@ -120,7 +152,13 @@ function Music:volume(setting,sfx)
 end
 function Music:effects(dt)
 	local fx=self.fx
-	fx:step(math.min(dt,.16))
+	fx:step(if self.clips then dt else math.min(dt,.16))
+	if not self.instruments then
+		local needed=fx.noise>0 or fx.hat>0
+		for _,note in fx.slots do if note.volume>0 then needed=true break end end
+		if not needed then return end
+		self.instruments=instruments(self.effectsBus,self.bank.index.tones)
+	end
 	local voices=self.instruments
 	for i,note in fx.slots do
 		local a=voices[i]
@@ -149,17 +187,33 @@ function Music:cue(message)
 		if slot=="Intro" then
 			self:cue("stop")
 			self.output:SetAttribute("Slot",slot)
+			self:prime("title")
 			return
 		end
 		self:start(slot)
 		self.fx:begin(tonumber(slot)~=nil,from=="title")
+		if self.clips then
+			if slot=="title" then
+				self:prime("Lounge")
+				self.clips:prime("sfxselect")
+				self.clips:prime("sfxswipe")
+			elseif slot=="Lounge" then
+				self:prime("Station")
+				for _,key in {"phone","glass","actorDive","bump","bumpAlt","repost"} do
+					self.clips:prime("sfx"..key)
+				end
+			elseif slot=="Station" or tonumber(slot) then
+				for key in self.fx.config do
+					if key~="intro" and key~="arcane" then self.clips:prime("sfx"..key) end
+				end
+			elseif slot=="Finale" then self:prime("Court") end
+		end
 	else self.fx:cue(message) end
 end
 function Music:start(slot)
 	local index=self.bank.index
 	local song=index.songs[slot] or index.ambience[slot]
 	local name=song[1]
-	local bytes=self.bank:buffer(name)
 	release(self.previous)
 	self.previous=nil
 	local old=self.current
@@ -167,6 +221,7 @@ function Music:start(slot)
 		-- Retry re-arms the same song. Reuse its players; crossfading
 		-- two playheads of it produced a second, time-shifted melody.
 		old.bus.Volume=0
+		if old.clip then self.clips:reset(old.clip) end
 		old.start,old.song=os.clock(),song
 		self.output:SetAttribute("Slot",slot)
 		apply(old,0)
@@ -177,12 +232,9 @@ function Music:start(slot)
 		self.previous=old
 	end
 	local nextBus=bus(self.output,name)
-	local voices={}
-	for i=1,index.tones+2 do
-		voices[i]=voice(nextBus,i,if i>index.tones then i-index.tones else nil)
-	end
+	local clip=self.clips and self.clips:take(name,nextBus,true)
 	local start=os.clock()
-	self.current={bus=nextBus,voices=voices,index=index,song=song,start=start,bytes=bytes}
+	self.current={bus=nextBus,index=index,song=song,start=start,bank=self.bank,clips=self.clips,clip=clip}
 	self.output:SetAttribute("Track",name)
 	self.output:SetAttribute("Slot",slot)
 	apply(self.current,0)

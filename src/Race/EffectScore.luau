@@ -7,24 +7,25 @@ FX.__index=FX
 local clamp,min,max=math.clamp,math.min,math.max
 local loops={"slide","wind","boost","dive"}
 
-function FX.new(bank)
+function FX.new(bank,clips)
 	local index=bank.index
 	local self=setmetatable({bank=bank,index=index,config=index.effects,
 		layers={},cache={},notes={},slots={},serial=0,age=0,events=0,
-		goal=1,beds={}},FX)
+		goal=1,beds={},clips=clips},FX)
 	for i=1,index.tones do self.slots[i]={rate=0,volume=0} end
 	return self
 end
 function FX:voice(key,loop)
 	local cfg=self.config[key]
 	assert(cfg,key)
-	local bytes=self.cache[key]
-	if not bytes then
-		bytes=self.bank:buffer("sfx"..key)
-		self.cache[key]=bytes
+	local clip=self.clips and self.clips:effect(key,loop)
+	if clip then
+		for i,v in self.layers do
+			if v.clip==clip then table.remove(self.layers,i) break end
+		end
 	end
 	self.serial+=1
-	local layer={tag=self.serial*32,key=key,bytes=bytes,spec=self.index["sfx"..key],
+	local layer={tag=self.serial*32,key=key,clip=clip,spec=self.index["sfx"..key],
 		time=0,loop=loop,volume=if loop then 0 else cfg.gain*self.goal,
 		rate=if loop then cfg.low else cfg.low+(cfg.high-cfg.low)*math.random()}
 	table.insert(self.layers,layer)
@@ -39,13 +40,22 @@ function FX:fire(key)
 	-- Four simultaneous pickups occur in the reference. Keep independent
 	-- phase and pitch for each, retiring the oldest effect in a long burst.
 	if #self.layers>=8+4*#self.beds then
-		for i,v in self.layers do if not v.loop then table.remove(self.layers,i) break end end
+		for i,v in self.layers do
+			if not v.loop then
+				if v.clip then self.clips:reset(v.clip) end
+				table.remove(self.layers,i)
+				break
+			end
+		end
 	end
 	self:voice(key,false)
 	self.events+=1
 end
 
 function FX:begin(race,first)
+	if self.clips then
+		for _,v in self.layers do self.clips:reset(v.clip) end
+	end
 	table.clear(self.layers)
 	table.clear(self.beds)
 	self.race=race
@@ -72,7 +82,10 @@ function FX:cue(cue)
 	elseif self.race then
 		if cue=="won" or cue=="lost" then
 			for _,bed in self.beds do
-				for _,v in bed do v.volume=0 end
+				for _,v in bed do
+					v.volume=0
+					if v.clip then self.clips:reset(v.clip) v.clip=nil end
+				end
 			end
 			self:fire(if cue=="won" then "finish" else "scream")
 		elseif cue:sub(1,5)=="ride " then
@@ -95,13 +108,22 @@ function FX:sample(dt)
 		local gain=layer.volume
 		layer.time+=dt*layer.rate
 		if t>=layer.spec.duration then
-			if not layer.loop then table.remove(self.layers,i) continue end
+			if not layer.loop then
+				if layer.clip then self.clips:reset(layer.clip) end
+				table.remove(self.layers,i)
+				continue
+			end
 			t%=layer.spec.duration
 			layer.time=t+dt*layer.rate
 		end
+		if layer.clip and self.clips:play(layer.clip,t,gain,layer.rate) then continue end
 		if gain<.0001 then continue end
 		local offset=min(math.floor(t*index.tick),layer.spec.frames-1)*index.stride
-		local bytes=layer.bytes
+		local bytes=self.cache[layer.key]
+		if not bytes then
+			bytes=self.bank:buffer("sfx"..layer.key)
+			self.cache[layer.key]=bytes
+		end
 		for j=1,index.tones do
 			local rate,power=A.note(bytes,offset)
 			offset+=3

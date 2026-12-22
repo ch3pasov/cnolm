@@ -32,6 +32,10 @@
 !/ci/pack.py
 !/ci/test_linked.py
 !/ci/assets.py
+!/ci/audio.lock.json
+!/ci/audio_registry.py
+!/ci/upload_audio.py
+!/ci/test_audio.py
 !/ci/studio_cloud.py
 !/ci/publish.py
 !/ci/test_publish.py
@@ -93,6 +97,8 @@
 !/src/Race/Arrangement.luau
 !/src/Race/Art.luau
 !/src/Race/Audio.luau
+!/src/Race/AudioIds.luau
+!/src/Race/Recordings.luau
 !/src/Race/Bar.luau
 !/src/Race/BarLens.luau
 !/src/Race/BarLight.luau

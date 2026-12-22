@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 import re
+import audio_registry
 from check import ROOT, require
 
 VERSIONS = "ci/versions.json"
@@ -83,6 +84,8 @@ def linked_files(paths, layout, entries, *, offline=False):
     staged = {n[4:]: (ROOT / n).read_bytes() for n in paths if n.startswith("src/")}
     server = "Server/"
     staged["Boot.client.luau"] = (ROOT / "delivery/Boot.client.luau").read_bytes()
+    if audio_registry.PATH[4:] in staged:
+        audio_registry.install(staged, staged[audio_registry.PATH[4:]])
     staged["Race/Decode.luau"] = (ROOT / "delivery/Decode.luau").read_bytes()
     for filename in ("Mount.luau", "Load.server.luau"):
         staged[server + filename] = (ROOT / "delivery" / filename).read_bytes()

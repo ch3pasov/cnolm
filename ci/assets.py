@@ -29,7 +29,7 @@ def atomic_json(path, value):
 
 
 def identifier(value):
-    require(ID.fullmatch(str(value)) and int(value) < 2**53, "Invalid Roblox model ID")
+    require(ID.fullmatch(str(value)) and int(value) < 2**53, "Invalid Roblox asset ID")
     return int(value)
 
 
@@ -55,13 +55,13 @@ def metadata(item):
                 creationContext=dict(creator=dict(userId=str(roblox.CREATOR)), expectedPrice=0))
 
 
-def multipart(item, data):
+def multipart(item, data, *, description=None, mime="model/x-rbxm"):
     boundary = "cnolm-" + secrets.token_hex(20)
-    meta = json.dumps(metadata(item), separators=(",", ":"))
+    meta = json.dumps(description if description is not None else metadata(item), separators=(",", ":"))
     body = (f'--{boundary}\r\nContent-Disposition: form-data; name="request"\r\n'
             f'Content-Type: application/json\r\n\r\n{meta}\r\n'
             f'--{boundary}\r\nContent-Disposition: form-data; name="fileContent"; filename="{item["file"]}"\r\n'
-            'Content-Type: model/x-rbxm\r\n\r\n').encode() + data + f'\r\n--{boundary}--\r\n'.encode()
+            f'Content-Type: {mime}\r\n\r\n').encode() + data + f'\r\n--{boundary}--\r\n'.encode()
     return "multipart/form-data; boundary=" + boundary, body
 
 
@@ -113,38 +113,51 @@ def model_info(api, asset):
     return info
 
 
-def check_asset(info, item, expected):
-    require(asset_id(info) == expected and info.get("assetType") == "Model", "Wrong asset type or ID")
+class ModerationRejected(ValidationError):
+    pass
+
+
+def check_asset(info, item, expected, *, details=None):
+    details = metadata(item) if details is None else details
+    require(asset_id(info) == expected and info.get("assetType") == details["assetType"], "Wrong asset type or ID")
     creator = info.get("creationContext", {}).get("creator", {})
     require(str(creator.get("userId")) == str(roblox.CREATOR) and not creator.get("groupId"),
-            "Unexpected Roblox model owner")
+            "Unexpected Roblox asset owner")
     require(info.get("state") != "Archived" and info.get("displayName") == title(item)
-            and info.get("description") == metadata(item)["description"], "Unrecognized or archived model")
+            and info.get("description") == details["description"], "Unrecognized or archived asset")
     state = (info.get("moderationResult") or {}).get("moderationState")
     if state == "Rejected":
-        raise ValidationError(f'Roblox отклонил {item["name"]} ({expected}). Автоповтора нет.')
+        raise ModerationRejected(f'Roblox отклонил {item["name"]} ({expected}). Автоповтора нет.')
     require(state in ("Reviewing", "Unspecified", None, "Approved"), "Unknown moderation state")
     return state == "Approved" and info.get("isPublished", True) is True
 
 
 class Journal:
     """Persist before POST and after each operation. Lost replies are not retried."""
+    section = "models"
+
+    def validate_file(self, item, directory):
+        read_model(item, directory)
+
+    def inspect(self, api, item, asset):
+        return check_asset(model_info(api, asset), item, asset)
+
     def __init__(self, path):
         self.path = path
         require(not path.is_symlink(), "Unexpected journal link")
-        self.doc = json.loads(path.read_bytes()) if path.exists() else {"target": TARGET, "models": {}}
-        require(self.doc.get("target") == TARGET and isinstance(self.doc.get("models"), dict),
+        self.doc = json.loads(path.read_bytes()) if path.exists() else {"target": TARGET, self.section: {}}
+        require(self.doc.get("target") == TARGET and isinstance(self.doc.get(self.section), dict),
                 "Journal belongs to another place")
 
     def save(self):
         atomic_json(self.path, self.doc)
 
     def note(self, item, **values):
-        self.doc["models"][item["digest"]] = {"name": item["name"], **values}
+        self.doc[self.section][item["digest"]] = {"name": item["name"], **values}
         self.save()
 
     def find(self, item):
-        return self.doc["models"].get(item["digest"], {})
+        return self.doc[self.section].get(item["digest"], {})
 
     def pending(self, api, item, operation):
         require(roblox.OP.fullmatch(operation), "Invalid operation path")
@@ -155,7 +168,7 @@ class Journal:
             require(body.get("path", operation) == operation, "Wrong asset operation")
             if body.get("error"):
                 self.note(item, state="failed", operation=operation)
-                raise ValidationError(f'Roblox не создал модель {item["name"]}. См. журнал операции.')
+                raise ValidationError(f'Roblox не создал {item["name"]}. См. журнал операции.')
             if body.get("done") is True:
                 asset = asset_id(body["response"])
                 self.note(item, state="created", asset=asset)
@@ -172,7 +185,7 @@ class Journal:
             return self.pending(api, item, row["operation"])
         require(not row or row.get("state") == "refused",
                 f'Нет подтверждения для {title(item)}. Проверь Creator Hub перед повтором. См. .github/README.md.')
-        read_model(item, directory)
+        self.validate_file(item, directory)
         self.note(item, state="sending")
         try:
             response = api.create(item, directory)
@@ -188,12 +201,12 @@ class Journal:
     def recover(self, api, item, value):
         # Only a human can reconcile a lost POST with the Creator Hub inventory.
         row = self.find(item)
-        require(row.get("state") in ("sending", "failed", "pending"), "No ambiguous upload for this model")
+        require(row.get("state") in ("sending", "failed", "pending"), "No ambiguous upload for this asset")
         if value == "absent":
             self.note(item, state="refused", verifiedAbsent=True)
             return
         asset = identifier(value)
-        check_asset(model_info(api, asset), item, asset)
+        self.inspect(api, item, asset)
         self.note(item, state="created", asset=asset)
 
 

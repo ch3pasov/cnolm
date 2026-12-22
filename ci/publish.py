@@ -84,7 +84,8 @@ def remote():
     return revision
 
 
-def preflight(local):
+def preflight(local, *, allowed=None):
+    allowed = SETUP if allowed is None else allowed
     for args in ((), ("--push",)):
         require(git("remote", "get-url", *args, "--all", "origin") in
                 {"git@github.com:" + REPO + ".git", URL + ".git"}, "Неверный origin.")
@@ -94,12 +95,12 @@ def preflight(local):
     if local != head:
         require(git("merge-base", head, local) == head, "Удалённая main изменилась. Загрузка остановлена.")
         changed = set(git("diff", "--name-only", head, local).splitlines())
-        require(changed and changed <= SETUP and not git("rev-list", "--merges", head+".."+local),
+        require(changed and changed <= allowed and not git("rev-list", "--merges", head+".."+local),
                 "Локально есть другие коммиты. Выпусти их отдельно.")
         # Check each commit, not only the final tree. A removed file can persist in history.
         for rev in git("rev-list", head+".."+local).splitlines():
             paths = git("diff-tree", "--no-commit-id", "-r", "--name-only", rev).splitlines()
-            require(set(paths) <= SETUP, "Найдены посторонние файлы в истории.")
+            require(set(paths) <= allowed, "Найдены посторонние файлы в истории.")
             for path in paths:
                 require(git("rev-parse", rev+":"+path) == git("rev-parse", local+":"+path),
                         "Найдены промежуточные изменения. Проверь историю перед отправкой.")
@@ -215,12 +216,13 @@ def await_actions(head, fingerprint, timeout=1050):
     raise TimeoutError("Actions ещё не подтвердил доставку. Повтори ту же команду, чтобы проверить результат.")
 
 
-def send(base, head, fingerprint):
+def send(base, head, fingerprint, *, allowed=None):
     require(clean() == head, "main изменилась перед отправкой.")
     current = remote()
     require(current in (base, head), "Удалённая main изменилась. Push отменён.")
     if current != head:
-        require(preflight(head) == base, "Проверь актуальность main.")
+        require((preflight(head) if allowed is None else preflight(head, allowed=allowed)) == base,
+                "Проверь актуальность main.")
         # Explicit refspec, ordinary fast-forward only. No tags or other branches.
         git("-c", "push.followTags=false", "push", "--no-follow-tags", "origin", head+":refs/heads/main")
     receipt = await_actions(head, fingerprint)
