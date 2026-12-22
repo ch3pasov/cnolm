@@ -83,7 +83,7 @@ def check():
     run("lune", "--version")
     run("lune", "run", "ci/compile", *[n for n in paths if n.endswith(".luau")])
     run("lune", "run", "ci/model_test")
-    for suite in ("controls", "frustum", "mobile", "grip_rows"):
+    for suite in ("controls", "frustum", "mobile", "grip_rows", "signal_assets"):
         run("lune", "run", "tests/" + suite)
 
 

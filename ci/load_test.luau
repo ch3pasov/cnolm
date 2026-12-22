@@ -1,0 +1,136 @@
+-- Run the actual server loader, generated readers and client gate from the
+-- locally built place. No networking or script execution from asset files.
+local fs=require("@lune/fs")
+local rb=require("@lune/roblox")
+local luau=require("@lune/luau")
+local serde=require("@lune/serde")
+local Packed=require("../tests/packed")
+local shell=fs.readFile("CNOLM.rbxl")
+local gate=fs.readFile("delivery/Gate.luau")
+local layout=serde.decode("json",fs.readFile("layout.json"))
+local files=serde.decode("json",fs.readFile("ci/content.lock.json"))
+
+rb.implementMethod("Instance","WaitForChild",function(self,key)
+    return assert(self:FindFirstChild(key),"Missing "..self.Name.."."..key)
+end)
+local encoding={Base64Decode=Packed.b64}
+function encoding:ComputeStringHash(s,algo)
+    assert(algo==rb.Enum.HashAlgorithm.Sha256)
+    local binary=serde.hash("sha256",s):gsub("%x%x",function(pair)
+        return string.char(tonumber(pair,16))
+    end)
+    return binary
+end
+
+local function run(scenario)
+    local place=rb.deserializePlace(shell)
+    local folder=place:GetService("ServerScriptService").Content
+    local storage=place:GetService("ReplicatedStorage")
+    local marker=storage.CNOLMRelease
+    local gui=rb.Instance.new("PlayerGui")
+    local rows=luau.load(folder.Versions.Source)()
+    assert(#rows==#layout.packs and #rows>1)
+    for i,spec in rows do
+        local expected=layout.packs[i]
+        assert(spec.version==0 and spec.digest==expected.digest and spec.name==expected.name)
+        -- Only the in-memory mock sees these keys. They never go into a registry.
+        spec.version=i
+    end
+    local attempts,waits={},{}
+    local nextBank=1
+    local insert={}
+    function insert:LoadAssetVersion(i)
+        assert(nextBank==i and not storage:FindFirstChild("Race"),"Premature replication")
+        attempts[i]=(attempts[i] or 0)+1
+        if i==2 and (scenario=="missing" or (scenario=="retry" and attempts[i]==1)) then
+            error("Temporary failure")
+        end
+        local model=rb.deserializeModel(fs.readFile("models/"..rows[i].name..".rbxm"))[1]
+        if i==2 and scenario=="corrupt" then
+            model:GetChildren()[1].Value="changed"
+        end
+        -- InsertService wraps the imported model in a detached container.
+        local wrapper=rb.Instance.new("Model")
+        model.Parent=wrapper
+        nextBank+=1
+        return wrapper
+    end
+    local services={EncodingService=encoding,InsertService=insert,Players={
+        LocalPlayer={WaitForChild=function(_,key) assert(key=="PlayerGui") return gui end},
+    }}
+    local env={
+        game={GetService=function(_,key) return services[key] or place:GetService(key) end},
+        Enum=rb.Enum, Instance=rb.Instance, CFrame=rb.CFrame, Color3=rb.Color3, UDim2=rb.UDim2,
+        task={wait=function(t)
+            assert(#waits<3,"Stalled loader")
+            table.insert(waits,t)
+        end},
+        warn=function(...) if scenario=="retry" then print(...) end end,
+    }
+    local function call(obj,src)
+        env.script=obj
+        return luau.load(src or obj.Source,{environment=env,debugName=obj.Name})()
+    end
+    local mounted=call(folder.Mount)
+    env.require=function(module)
+        if module==folder.Mount then return mounted end
+        assert(module==folder.Versions)
+        return rows
+    end
+    call(folder.Load)
+    local race=storage:FindFirstChild("Race")
+    local ride=place:GetService("StarterPlayer").StarterPlayerScripts.Ride
+    assert(ride.Source:sub(1,#gate)==gate)
+    local function ready()
+        return call(ride,ride.Source:sub(1,#gate).."\nreturn true")
+    end
+    if scenario~="retry" then
+        assert(marker:GetAttribute("ContentFailed") and not race and not attempts[3])
+        assert(not ready() and gui:FindFirstChild("LoadFailure"))
+        if scenario=="missing" then
+            assert(attempts[2]==3 and #waits==2 and waits[1]==1 and waits[2]==2)
+        else
+            assert(attempts[2]==1 and #waits==0)
+        end
+        print(scenario,"blocked before replication, client showed failure")
+        return
+    end
+    assert(race and not marker:GetAttribute("ContentFailed") and nextBank==#rows+1)
+    assert(attempts[2]==2 and #waits==1 and waits[1]==1)
+    assert(race:GetAttribute("ReadyCount")==#race:GetDescendants())
+    -- The client must wait for the very last descendant, including a page
+    -- beneath a ModuleScript, before requiring any of the race modules.
+    local page=race.Training.Page1
+    page.Parent=nil
+    local resumed=false
+    env.task.wait=function(t)
+        assert(t==.25 and not resumed,"Client did not resume when complete")
+        resumed=true
+        page.Parent=race.Training
+    end
+    assert(ready() and resumed and #gui:GetChildren()==0)
+    local decoder=call(race.Decode)
+    env.require=function(module) assert(module==race.Decode) return decoder end
+    local tables,texts=0,0
+    for path,record in files do
+        local obj=race
+        for _,piece in string.split(path:match("^(.+)%.%w+$"),"/") do
+            obj=assert(obj:FindFirstChild(piece),path)
+        end
+        if layout.modules[path] then
+            assert(call(obj)~=nil,"Reader failed: "..path)
+            tables+=1
+        else
+            assert(serde.hash("sha256",obj.Value)==record[2],path)
+            texts+=1
+        end
+    end
+    local courses=serde.decode("json",race.RaceData.Index.Value)
+    for i=0,8 do assert(courses["race"..i]) end
+    print("Recovered from failed request and delayed page,",#rows,"banks,",tables,
+          "readers,",texts,"text hashes, 9 courses")
+end
+
+run("missing")
+run("corrupt")
+run("retry")

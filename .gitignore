@@ -25,6 +25,7 @@
 !/ci/content.luau
 !/ci/encode.luau
 !/ci/models.luau
+!/ci/load_test.luau
 !/ci/versions.json
 !/ci/models.lock.json
 !/ci/linked.py
@@ -56,6 +57,7 @@
 !/tests/frustum.luau
 !/tests/mobile.luau
 !/tests/grip_rows.luau
+!/tests/signal_assets.luau
 !/tests/keyboard.luau
 !/tests/room_keys.luau
 !/tests/road_slice.luau
@@ -68,6 +70,7 @@
 !/default.project.json
 !/tools/
 /tools/*
+!/tools/export_signal.luau
 !/tools/build.luau
 !/tools/routes.luau
 !/tools/sound-place.luau
@@ -227,6 +230,7 @@
 !/src/Race/TouchActions.luau
 !/src/Race/TouchLayout.luau
 !/src/Race/TubeFrame.luau
+!/src/Race/SignalTexture.luau
 !/src/Race/VCR.luau
 !/src/Race/Vapour.luau
 !/src/Race/VapourView.luau

@@ -7,8 +7,16 @@ local Art={}
 local V,P,U=Vector3.new,Vector2.new,UDim2.fromOffset
 local function image(media,name,w,h)
 	if media.images[name] then return media.images[name] end
-	local stream=Encoding:Base64Decode(buffer.fromstring(script.Parent[name].Value))
-	local raw=Encoding:DecompressBuffer(stream,Enum.CompressionAlgorithm.Zstd)
+	local source=script.Parent:FindFirstChild(name)
+	local raw
+	if source then
+		local stream=Encoding:Base64Decode(buffer.fromstring(source.Value))
+		raw=Encoding:DecompressBuffer(stream,Enum.CompressionAlgorithm.Zstd)
+	else
+		-- A code-only place can produce the signal, never the original captions.
+		local generate=assert(require(script.Parent.SignalTexture)[name],"Missing tape art "..name)
+		raw=generate()
+	end
 	assert(buffer.len(raw)==w*h*4,"Bad tape image "..name)
 	local handle=Media.image(w,h,raw)
 	media.images[name]=handle
@@ -17,6 +25,12 @@ end
 -- A single immutable field is shared by all cameras. Never upload or
 -- reallocate a screen-sized image inside the render loop.
 local shared={images={}}
+function Art.tracking()
+	return Content.fromObject(image(shared,"Ride_tracking",128,2))
+end
+function Art.matte()
+	return Content.fromObject(image(shared,"Ride_matte",512,128))
+end
 function Art.raster()
 	return Content.fromObject(image(shared,"TapeField",144,400))
 end

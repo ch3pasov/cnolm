@@ -55,7 +55,8 @@ def create(media):
     with TemporaryDirectory(prefix=".pack-", dir=OUTPUT) as temp:
         work = Path(temp)
         full.copy_inputs(work, paths, media, locked)
-        for path in ("ci/encode.luau", "ci/models.luau", "delivery/Mount.luau", "delivery/Decode.luau"):
+        for path in ("ci/encode.luau", "ci/models.luau", "ci/load_test.luau", "delivery/Gate.luau",
+                     "delivery/Mount.luau", "delivery/Decode.luau"):
             dest = work / path
             dest.parent.mkdir(exist_ok=True, parents=True)
             dest.write_bytes((ROOT / path).read_bytes())
@@ -74,6 +75,7 @@ def create(media):
         build.inspect_binary(preview, "local-model-validation", build.digest(shell), profile="linked")
         os.replace(preview / "CNOLM.rbxl", work / "CNOLM.rbxl")
         run("lune", "run", "ci/models", cwd=work)
+        run("lune", "run", "ci/load_test", cwd=work)
         records = []
         for entry in entries:
             file = work / "models" / (entry["name"] + ".rbxm")

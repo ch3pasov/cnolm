@@ -6,6 +6,9 @@ local Road=require(script.Parent.Road)
 local Hull=require(script.Parent.Hull)
 local Dummy=require(script.Parent.CrashDummy)
 local Film=require(script.Parent.FilmOutput)
+local Tube=require(script.Parent.TubeFrame)
+local Tape=require(script.Parent.Tape)
+local Art=require(script.Parent.TapeArt)
 local View={}
 View.__index=View
 
@@ -135,7 +138,14 @@ function View.new(gui,road)
 	pin.AnchorPoint=Vector2.new(.5,.5)
 	local film=Film.new(gui,bg)
 	film:set(true)
+	-- Match the full client's shared signal pass. Allocate once per session,
+	-- and keep the course playable if a device denies editable-image memory.
+	local haveTracking,tracking=pcall(Art.tracking)
+	local haveMatte,matte=pcall(Art.matte)
+	local tube=Tube.tracking(lens,haveTracking and tracking,1,ui,8)
+	if haveMatte then tube:mask(lens,matte,ui,9) end
 	return setmetatable({view=view,camera=camera,sun=sun,world=world,body=model,items=items,film=film,
+		tube=tube,lens=lens,
 		dummy={},pieces={},meter=charge,counter=counter,aim=aim,pin=pin,
 		road=PartRoad.new(PartRoad.layout(road))},View)
 end
@@ -205,6 +215,8 @@ function View:draw(run,rest,clock)
 	self.counter.Text=string.format("%d  /  %03d",p.lives,p.points)
 	self.counter.TextColor3=if sim.phase=="won" then mint else ivory
 	sim.renderRemainder=rest
+	local bleed,bend=Tape.sample(Tape.age(sim))
+	self.tube:draw(true,self.lens.AbsoluteSize,bend,bleed,clock)
 	self.film:draw(sim,clock)
 end
 return View
