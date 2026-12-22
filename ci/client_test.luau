@@ -81,8 +81,11 @@ boot(true)
 print("Boot covers the sky through replication, intro and load failure")
 
 local heartbeat=signal()
+local samples=buffer.create(10)
+buffer.writeu16(samples,5,28800)
+buffer.writeu8(samples,7,80)
 local bank={index={tones=1,stride=5,tick=50,effects={},songs={a={"One",1,0},b={"Two",2,0}},
-	One={duration=8,frames=1},Two={duration=8,frames=1}},buffer=function() return buffer.create(5) end}
+	One={duration=.04,frames=2},Two={duration=.04,frames=2}},buffer=function() return samples end}
 local modules={Media={new=function() return bank end},Arrangement=require("../src/Race/Arrangement"),
 	EffectScore=require("../src/Race/EffectScore"),WaitForChild=function() return {} end}
 local starts=0
@@ -91,6 +94,7 @@ rb.implementMethod("AudioPlayer","Play",function(a)
 	starts+=1
 end)
 local Music=exec("src/Race/Music.luau",{
+	Enum=rb.Enum,
 	Instance=rb.Instance,NumberRange=rb.NumberRange,script={Parent=modules},require=function(m) return m end,
 	game={GetService=function() return {Heartbeat=heartbeat} end},
 })
@@ -98,7 +102,12 @@ local output=rb.Instance.new("AudioDeviceOutput")
 local mix=Music.new(output)
 assert(mix.output.Parent==mix.effectsBus.Parent and mix.master.Parent==output and mix.master.MaxLevel<0)
 assert(mix.instruments[2].LoopRegion.Max<mix.instruments[3].LoopRegion.Min)
+assert(mix.instruments[2].AudioFilter.Frequency<mix.instruments[3].AudioFilter.Frequency)
 mix:start("a")
+mix:update(mix.current.start+.01,.01)
+local pitch,volume=modules.Arrangement.note(samples,5)
+local voice=mix.current.voices[1]
+assert(math.abs(voice.PlaybackSpeed-pitch)<.0001 and math.abs(voice.Volume-.5*volume)<.0001)
 mix:update(mix.current.start+.5,.02)
 local before=mix.current
 mix:start("a")

@@ -59,12 +59,17 @@ panel(skull,35,35,38,28,cream,7)
 for _,x in {32,59} do panel(skull,x,23,17,19,ink,9) end
 panel(skull,51,43,6,7,ink,2).Rotation=45
 for x=44,64,10 do panel(skull,x,57,2,7,ink) end
-local letters={{"C",88,1,-4},{"R",157,3,-2},{"A",225,-2,3},{"P",295,2,4},{"!",351,-1,2}}
+-- The menu uses a condensed hand-set wordmark. Scale as one unit so the
+-- tracking stays tight even on clients which cap the font's pixel size.
+local word=panel(card,220,182,0,0)
+make("UIScale",word,{Scale=1.6})
+local letters={{"C",-57,1,-3},{"R",-21,3,-4},{"A",14,-2,2},{"P",48,0,3},{"!",71,-1,2}}
 for _,c in letters do
-	typeLine(card,c[1],c[2]-66,116+c[3],140,136,132,Enum.Font.Oswald,ink,c[4])
-	typeLine(card,c[1],c[2]-70,111+c[3],140,136,132,Enum.Font.Oswald,cream,c[4])
+	typeLine(word,c[1],c[2]-67,c[3]-65,140,136,100,Enum.Font.Oswald,ink,c[4])
+	local letter=typeLine(word,c[1],c[2]-70,c[3]-68,140,136,100,Enum.Font.Oswald,cream,c[4])
+	make("UIStroke",letter,{Color=cream,Thickness=1.2})
 end
-typeLine(card,"N O   O N E   L O V E S   M E",0,257,440,34,22,Enum.Font.DenkOne,cream)
+typeLine(card,"No One Loves Me",0,247,440,43,33,Enum.Font.Kalam,cream)
 local track=panel(card,64,321,312,18,ink,3)
 local inset=panel(track,4,4,304,10,rgb(35,57,50),1)
 local bar=panel(inset,0,0,0,10,pink,1)

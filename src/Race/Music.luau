@@ -40,26 +40,49 @@ local function voice(parent,i,noise)
 	a.PlaybackRegion=region
 	a.LoopRegion=region
 	a.Parent=parent
+	if noise then
+		-- The score stores only the residual above 1.29/4.03 kHz.
+		-- Keep these samples out of the bass already carried by the notes.
+		local high=Instance.new("AudioFilter")
+		high.FilterType=Enum.AudioFilterType.Highpass12dB
+		high.Frequency=if noise==1 then 1050 else 3300
+		high.Q=.707
+		high.Parent=a
+		wire(high,parent)
+		parent=high
+	end
 	wire(a,parent)
 	a.TimePosition=region.Min
 	a:Play()
 	return a
 end
-local function apply(deck,frame)
-	if deck.frame==frame then return end
-	deck.frame=frame
+local function apply(deck,frame,elapsed)
+	local sample=deck.index[deck.song[1]]
+	local fraction=math.clamp(((elapsed or 0)%sample.duration)*deck.index.tick-frame,0,1)
 	local start=deck.index.stride*frame
+	local following=deck.index.stride*((frame+1)%sample.frames)
 	local bytes,voices=deck.bytes,deck.voices
 	local tones=deck.index.tones
 	for i=1,tones do
 		local a=voices[i]
 		local speed,gain=A.note(bytes,start)
+		local nextSpeed,nextGain=A.note(bytes,following)
+		-- Interpolate sustained notes between 50 Hz measurements. The
+		-- silent frame between assignments must never create a pitch slide.
+		if speed>0 and nextSpeed>0 then
+			speed+=(nextSpeed-speed)*fraction
+		elseif speed==0 then
+			speed=nextSpeed
+		end
 		if speed>0 then a.PlaybackSpeed=speed end
-		a.Volume=gain
+		a.Volume=gain+(nextGain-gain)*fraction
 		start+=3
+		following+=3
 	end
-	voices[tones+1].Volume=A.noise(bytes,start)
-	voices[tones+2].Volume=A.noise(bytes,start+1)
+	for band=0,1 do
+		local gain=A.noise(bytes,start+band)
+		voices[tones+1+band].Volume=gain+(A.noise(bytes,following+band)-gain)*fraction
+	end
 end
 local function release(deck)
 	if deck then deck.bus:Destroy() end
@@ -144,7 +167,7 @@ function Music:start(slot)
 		-- Retry re-arms the same song. Reuse its players; crossfading
 		-- two playheads of it produced a second, time-shifted melody.
 		old.bus.Volume=0
-		old.start,old.song,old.frame=os.clock(),song,nil
+		old.start,old.song=os.clock(),song
 		self.output:SetAttribute("Slot",slot)
 		apply(old,0)
 		return
@@ -176,7 +199,7 @@ function Music:update(now,dt)
 		self.current,self.previous=nil,nil
 		return
 	end
-	apply(deck,f)
+	apply(deck,f,age)
 	deck.bus.Volume=level
 	local old=self.previous
 	if old then
@@ -185,7 +208,7 @@ function Music:update(now,dt)
 			release(old)
 			self.previous=nil
 		else
-			apply(old,prev)
+			apply(old,prev,now-old.start)
 			-- A transition during fade-in must not turn the old deck up.
 			old.bus.Volume=math.min(old.bus.Volume,secondary,old.exitLevel*secondary/self.target)
 		end

@@ -41,13 +41,29 @@ local function run(scenario)
         end
     end
     local attempts,waits={},{}
-    local nextBank=1
+    local nextBank,other=1,nil
+    local function runOther()
+        local worker=assert(other,"Unexpected scheduler wait")
+        other=nil
+        worker()
+    end
     local insert={}
     local function resolve(kind,id)
-        local i=nextBank
-        assert(id and rows[i][kind]==id,"Wrong InsertService call")
+        local i
+        for j,row in rows do if row[kind]==id then i=j break end end
+        assert(id and i,"Wrong InsertService call")
+        if not attempts[i] then
+            assert(i==nextBank,"Skipped a bank")
+            nextBank+=1
+        end
         assert(not storage:FindFirstChild("Race"),"Premature replication")
         attempts[i]=(attempts[i] or 0)+1
+        if i==1 and scenario=="retry" then
+            -- Complete the other queue while the first fetch is pending.
+            runOther()
+            assert(attempts[#rows]==1 and not storage:FindFirstChild("Race"),"First request bypassed")
+            assert(marker:GetAttribute("Verified")==marker:GetAttribute("Pages")-rows[1].count)
+        end
         if i==2 and (scenario=="missing" or (scenario=="retry" and attempts[i]==1)) then
             error("Temporary failure")
         end
@@ -58,7 +74,6 @@ local function run(scenario)
         -- InsertService wraps the imported model in a detached container.
         local wrapper=rb.Instance.new("Model")
         model.Parent=wrapper
-        nextBank+=1
         return wrapper
     end
     function insert:LoadAssetVersion(id) return resolve("version",id) end
@@ -69,7 +84,14 @@ local function run(scenario)
     local env={
         game={GetService=function(_,key) return services[key] or place:GetService(key) end},
         Enum=rb.Enum, Instance=rb.Instance, CFrame=rb.CFrame, Color3=rb.Color3, UDim2=rb.UDim2,
-        task={wait=function(t)
+        task={spawn=function(fn)
+            assert(not other)
+            other=fn
+        end,wait=function(t)
+            if t==.03 then
+                runOther()
+                return
+            end
             assert(#waits<3,"Stalled loader")
             table.insert(waits,t)
         end},

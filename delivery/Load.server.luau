@@ -39,11 +39,28 @@ local function prepare()
 	local total,done=0,0
 	for _,entry in sources do total+=entry.count end
 	marker:SetAttribute("Pages",total)
-	for _,entry in sources do
-		load(entry)
-		done+=entry.count
-		marker:SetAttribute("Verified",done)
+	-- Overlap two network requests at most. Mount and the cursor updates
+	-- never yield. Only the complete, verified tree may leave ServerStorage.
+	local cursor,finished,failed=1,0,nil
+	local function consume()
+		while not failed and cursor<=#sources do
+			local entry=sources[cursor]
+			cursor+=1
+			load(entry)
+			done+=entry.count
+			marker:SetAttribute("Verified",done)
+		end
 	end
+	local function worker()
+		local ok,reason=pcall(consume)
+		if not ok then failed=reason or "Content load failed" end
+		finished+=1
+	end
+	task.spawn(worker)
+	worker()
+	while finished<2 do task.wait(.03) end
+	assert(not failed,failed)
+	assert(done==total,"Incomplete content")
 	race:SetAttribute("ReadyCount",#race:GetDescendants())
 	race.Parent=Replicated
 end
