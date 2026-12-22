@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
@@ -12,9 +13,9 @@ from build import revision, sha, verify_artifact
 from check import ROOT, ValidationError, require, run, sources
 
 LOCK = "ci/content.lock.json"
-TOOLS = ("default.project.json", "rokit.toml", "tools/build.luau", LOCK, "ci/content.luau")
+TOOLS = ("default.project.json", "rokit.toml", "tools/build.luau", "tools/routes.luau", LOCK, "ci/content.luau")
 SUITES = ("keyboard", "room_keys", "road_slice", "straight_jump", "render_pose")
-FIXTURES = SUITES + ("build", "packed", "Rider")
+FIXTURES = SUITES + ("build", "packed", "Rider", "StationRuns")
 OUT = ROOT / "build/Full"
 MEDIA_NAME = re.compile(r"(?:[A-Za-z0-9_]+/)?[A-Za-z0-9_]+\.(?:luau|txt)")
 
@@ -76,7 +77,19 @@ def copy_inputs(work, paths, media, locked):
     return {name: sha((work / name).read_bytes()) for name in inputs}
 
 
-def build(media, artifact=None):
+def check_drive(work, level, station):
+    # The fixture feeds keys through InputModel. It cannot teleport to the goal.
+    command = ["lune", "run", "tools/routes", str(level), "-", "0", "-", "test"]
+    if station:
+        command.extend(["station", "0"])
+    run_name = ("station" if station else "course") + str(level)
+    result = subprocess.run(command, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    print(run_name, result.stdout.strip(), flush=True)
+    result.check_returncode()
+    return run_name, result.stdout.strip()
+
+
+def build(media, artifact=None, *, all_routes=False):
     require(os.getenv("GITHUB_ACTIONS") != "true", "Full builds are local only")
     paths = sources()
     locked = content_lock(paths)
@@ -89,11 +102,17 @@ def build(media, artifact=None):
     with TemporaryDirectory(prefix=".check-", dir=OUT) as temp:
         work = Path(temp)
         snapshot = copy_inputs(work, paths, media, locked)
+
         def test(name):
             run("lune", "run", "tests/" + name, cwd=work)
 
+        routes = {}
         with ThreadPoolExecutor(max_workers=2) as pool:
             list(pool.map(test, SUITES))
+            if all_routes:
+                runs = [pool.submit(check_drive, work, i, station)
+                        for station in (False, True) for i in range(9)]
+                routes = dict(job.result() for job in runs)
         run("lune", "run", "tools/build", "CNOLM.rbxl", cwd=work)
         run("lune", "run", "tests/build", "CNOLM.rbxl", cwd=work)
         run("lune", "run", "ci/content", "verify", "CNOLM.rbxl", cwd=work)
@@ -105,7 +124,7 @@ def build(media, artifact=None):
                        mediaBytes=sum(pair[0] for pair in locked.values()), mediaLock=snapshot[LOCK],
                        inputs=sha(json.dumps(snapshot, sort_keys=True).encode()), courses=9,
                        sha256=sha(output.read_bytes()), size=output.stat().st_size,
-                       verifiedAgainst=release, checks=list(SUITES) + ["build", "content"])
+                       verifiedAgainst=release, checks=list(SUITES) + ["build", "content"], routes=routes)
         sidecar = work / "receipt.json"
         sidecar.write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
         os.replace(output, target)
@@ -119,8 +138,10 @@ def main():
     parser.add_argument("--media", type=Path, default=ROOT / "src/Race",
                         help="Existing local full .rbxl or the extracted src/Race directory")
     parser.add_argument("--artifact", type=Path, help="Also match all game code to a GitHub Actions artifact")
+    parser.add_argument("--all-routes", action="store_true",
+                        help="Drive all 9 courses from both quick and campaign starts before saving")
     args = parser.parse_args()
-    build(args.media.resolve(), args.artifact)
+    build(args.media.resolve(), args.artifact, all_routes=args.all_routes)
 
 
 if __name__ == "__main__":

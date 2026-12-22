@@ -60,11 +60,13 @@
 !/tests/packed.luau
 !/tests/straight_jump.luau
 !/tests/Rider.luau
+!/tests/StationRuns.luau
 !/tests/build.luau
 !/default.project.json
 !/tools/
 /tools/*
 !/tools/build.luau
+!/tools/routes.luau
 
 # Only reviewed runtime code goes to GitHub. In particular, *.luau can also
 # be generated geometry, course data or keyframes. Never add src/ wholesale.
