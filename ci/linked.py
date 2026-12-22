@@ -1,4 +1,4 @@
-"""Resolve pinned, previously approved Roblox model versions. Never creates assets."""
+"""Resolve checked content by version ID or by immutable model ID plus digest."""
 from hashlib import sha256
 import json
 import re
@@ -49,25 +49,32 @@ def validate(layout, source):
     require(not counts, "Missing content banks")
 
 
-def resolve(layout, registry):
+def resolve(layout, registry, assets=None):
     # The key is a hash of the page names and values, not of Roblox serialization.
     # Keep old mappings for rollbacks. Ignore duplicates only if the bytes agree.
-    require(isinstance(registry, dict), "Invalid version registry")
-    for digest, version in registry.items():
-        require(re.fullmatch("[a-f0-9]{64}", digest) and type(version) is int and 0 < version < 2**53,
-                "Use an exact, positive Roblox asset version ID")
-    require(len(set(registry.values())) == len(registry), "Different banks share one asset version")
-    return [{**item, "version": registry.get(item["digest"])} for item in layout["packs"]]
+    if assets is None:
+        assets = {}
+    for mapping in (registry, assets):
+        require(isinstance(mapping, dict), "Invalid model registry")
+        for digest, identifier in mapping.items():
+            require(re.fullmatch("[a-f0-9]{64}", digest) and type(identifier) is int
+                    and 0 < identifier < 2**53, "Use a positive Roblox ID exactly representable by Luau")
+        require(len(set(mapping.values())) == len(mapping), "Different banks share one Roblox ID")
+    require(not set(registry).intersection(assets), "Ambiguous asset and version ID")
+    return [{**item, "version": registry.get(item["digest"]), "asset": assets.get(item["digest"])}
+            for item in layout["packs"]]
 
 
-def config():
+def config(*, allow_missing=False):
     lock = json.loads((ROOT / LAYOUT).read_bytes())
     validate(lock, (ROOT / "ci/content.lock.json").read_bytes())
     config = json.loads((ROOT / VERSIONS).read_bytes())
-    require(set(config) == {"profile", "versions"} and config["profile"] == PROFILE, "Bad model configuration")
-    entries = resolve(lock, config["versions"])
-    if PROFILE == "linked":
-        require(all(p["version"] for p in entries), "Unregistered content. Refusing incomplete linked release")
+    require(set(config) in ({"profile", "versions"}, {"profile", "versions", "assets"})
+            and config["profile"] == PROFILE and isinstance(config.get("assets", {}), dict),
+            "Bad model configuration")
+    entries = resolve(lock, config["versions"], config.get("assets"))
+    if PROFILE == "linked" and not allow_missing:
+        require(all(p["version"] or p["asset"] for p in entries), "Incomplete linked release")
     return lock, entries
 
 
@@ -81,11 +88,13 @@ def linked_files(paths, layout, entries, *, offline=False):
     staged["Ride.client.luau"] = (ROOT / "delivery/Gate.luau").read_bytes() + b"\n" + staged["Ride.client.luau"]
     versions = ["return {"]
     for item in entries:
-        if not offline:
-            require(item["version"], "All models must already have a registered version")
-        version = item["version"] if not offline else 0
-        versions.append('  {name="%s", count=%d, digest="%s", version=%d},' %
-                        (item["name"], item["count"], item["digest"], version))
+        # Open Cloud revisionId is a per-asset counter. It is NOT the global
+        # AssetVersionId that InsertService:LoadAssetVersion expects.
+        field = "asset" if not offline and item.get("asset") else "version"
+        identifier = 0 if offline else item.get(field)
+        require(offline or identifier, "All models must already be registered")
+        versions.append('  {name="%s", count=%d, digest="%s", %s=%d},' %
+                        (item["name"], item["count"], item["digest"], field, identifier))
     versions.append("}\n")
     staged[server + "Versions.luau"] = "\n".join(versions).encode()
     for file, n in layout["modules"].items():

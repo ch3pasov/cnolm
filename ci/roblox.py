@@ -5,9 +5,11 @@ import re
 import secrets
 import time
 
-from build import PLACE, require
+from build import PLACE, UNIVERSE, require
 
 HOST = "apis.roblox.com"
+CREATOR = 2630291964
+UNIVERSE_PATH = f"/cloud/v2/universes/{UNIVERSE}"
 PREFIX = "/assets/v1"
 OP = re.compile(r"operations/[a-zA-Z0-9_-][a-zA-Z0-9._~-]{0,89}")
 VERSION = re.compile(r"[1-9][0-9]{0,19}")
@@ -22,6 +24,25 @@ class RemoteError(RuntimeError):
 
 class Rejected(RuntimeError):
     """The service explicitly declined the operation."""
+
+
+def private_target(info):
+    # Never change audience settings as a side effect of publishing a version.
+    path = f"universes/{UNIVERSE}"
+    require(isinstance(info, dict) and info.get("path") == path and
+            info.get("rootPlace") == f"{path}/places/{PLACE}" and
+            info.get("user") == f"users/{CREATOR}" and not info.get("group"),
+            "Roblox did not confirm the CNOLM owner and root place")
+    require(info.get("visibility") == "PRIVATE", "CNOLM is not confirmed PRIVATE. Upload stopped.")
+
+
+def verify_private(key):
+    try:
+        private_target(request(HOST, "GET", UNIVERSE_PATH, {"x-api-key": key}))
+    except RemoteError as exc:
+        if exc.status in (401, 403):
+            raise Rejected("Cannot read CNOLM privacy. Check universe:read for the CNOLM Actions key.") from None
+        raise
 
 
 def request(host, method, path, headers, data=None):

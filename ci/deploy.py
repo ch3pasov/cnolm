@@ -108,6 +108,8 @@ def deploy(ledger, record, data, key, *, repair=False):
     prior = ledger.previous()
     if prior:
         identifier, old, status = prior
+        require(old.get("profile") != "linked" or record.get("profile") == "linked",
+                "A full release already exists. Refusing to replace it with the test course.")
         desc = status.get("description") or ""
         state = status.get("state")
         if state == "in_progress" and roblox.OP.fullmatch(desc):
@@ -131,6 +133,8 @@ def deploy(ledger, record, data, key, *, repair=False):
         elif not repair:
             raise RuntimeError("Previous delivery is unconfirmed. Check Creator Hub before a manual repair.")
     require(key and key.strip() == key and re.fullmatch(r"[!-~]+", key), "Missing or invalid ROBLOX_API_KEY")
+    if record.get("profile") == "linked":
+        roblox.verify_private(key)
     identifier = ledger.create(record)
     if not ledger.current(revision):
         ledger.status(identifier, "failure", "Superseded before upload")

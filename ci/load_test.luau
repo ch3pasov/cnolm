@@ -32,15 +32,21 @@ local function run(scenario)
     assert(#rows==#layout.packs and #rows>1)
     for i,spec in rows do
         local expected=layout.packs[i]
-        assert(spec.version==0 and spec.digest==expected.digest and spec.name==expected.name)
-        -- Only the in-memory mock sees these keys. They never go into a registry.
-        spec.version=i
+        assert(spec.digest==expected.digest and spec.name==expected.name)
+        assert((spec.version~=nil)~=(spec.asset~=nil))
+        -- Test both entry points on the offline shell. For a release candidate
+        -- keep the actual registry and resolve each ID to its local file.
+        if spec.version==0 then
+            if i%2==0 then spec.version=nil spec.asset=i+100 else spec.version=i end
+        end
     end
     local attempts,waits={},{}
     local nextBank=1
     local insert={}
-    function insert:LoadAssetVersion(i)
-        assert(nextBank==i and not storage:FindFirstChild("Race"),"Premature replication")
+    local function resolve(kind,id)
+        local i=nextBank
+        assert(id and rows[i][kind]==id,"Wrong InsertService call")
+        assert(not storage:FindFirstChild("Race"),"Premature replication")
         attempts[i]=(attempts[i] or 0)+1
         if i==2 and (scenario=="missing" or (scenario=="retry" and attempts[i]==1)) then
             error("Temporary failure")
@@ -55,6 +61,8 @@ local function run(scenario)
         nextBank+=1
         return wrapper
     end
+    function insert:LoadAssetVersion(id) return resolve("version",id) end
+    function insert:LoadAsset(id) return resolve("asset",id) end
     local services={EncodingService=encoding,InsertService=insert,Players={
         LocalPlayer={WaitForChild=function(_,key) assert(key=="PlayerGui") return gui end},
     }}

@@ -106,6 +106,9 @@ class Publishing(unittest.TestCase):
         self.gh.current.return_value = True
         self.gh.previous.return_value = None
         self.gh.create.return_value = 91
+        private = patch.object(roblox, "verify_private")
+        self.private = private.start()
+        self.addCleanup(private.stop)
         self.patch = patch.object(roblox, "request")
         self.request = self.patch.start()
         self.addCleanup(self.patch.stop)
@@ -121,6 +124,22 @@ class Publishing(unittest.TestCase):
         self.assertEqual(calls[0].args[:3],("apis.roblox.com","PATCH",f"/assets/v1/assets/{PLACE}"))
         self.assertEqual(calls[1].args[:3],("apis.roblox.com","GET","/assets/v1/"+OP))
         self.gh.status.assert_called_with(91,"success",deploy.PREFIX+"5")
+
+    def test_range_cannot_replace_full_release_even_on_repair(self):
+        self.gh.previous.return_value = (4, {**RECORD, "profile":"linked"}, SUCCESS_NOTE)
+        for repair in (True, False):
+            with self.assertRaisesRegex(ValueError, "test course"):
+                deploy.deploy(self.gh, {**RECORD, "profile":"range"}, BODY, "sample", repair=repair)
+        self.request.assert_not_called()
+        self.gh.create.assert_not_called()
+
+    def test_linked_requires_private_target_before_starting_a_write(self):
+        self.private.side_effect = roblox.Rejected("visibility unknown")
+        with self.assertRaises(roblox.Rejected):
+            deploy.deploy(self.gh, {**RECORD, "profile":"linked"}, BODY, "sample")
+        self.private.assert_called_once_with("sample")
+        self.request.assert_not_called()
+        self.gh.create.assert_not_called()
 
     def test_noop_for_same_content_even_with_new_commit(self):
         self.gh.previous.return_value = (4, {**RECORD,"commit":"b"*40}, SUCCESS_NOTE)

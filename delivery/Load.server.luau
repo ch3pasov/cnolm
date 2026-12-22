@@ -1,4 +1,5 @@
--- One pinned content version per bank for the lifetime of this server.
+-- An upload gets a new owner-only model ID for each content digest.
+-- Never run a script from an asset. Mount checks the entire bank before use.
 local Storage=game:GetService("ServerStorage")
 local Insert=game:GetService("InsertService")
 local Replicated=game:GetService("ReplicatedStorage")
@@ -11,14 +12,18 @@ local hex={}
 for i=0,255 do hex[i]=string.format("%02x",i) end
 local function hash(value)
 	local raw=Encoding:ComputeStringHash(value,Enum.HashAlgorithm.Sha256)
+	if #raw==64 and raw:match("^%x+$") then return string.lower(raw) end
+	assert(#raw==32,"Unexpected SHA-256 representation")
 	local pieces=table.create(#raw)
 	for i=1,#raw do pieces[i]=hex[string.byte(raw,i)] end
 	return table.concat(pieces)
 end
 
 local function load(spec)
+	assert((spec.asset~=nil)~=(spec.version~=nil),"Expected one content reference")
+	local fetch=if spec.asset then Insert.LoadAsset else Insert.LoadAssetVersion
 	for attempt=1,3 do
-		local ok,model=pcall(Insert.LoadAssetVersion,Insert,spec.version)
+		local ok,model=pcall(fetch,Insert,spec.asset or spec.version)
 		if ok and model then
 			local valid,reason=pcall(Mount.add,race,model,spec,hash)
 			model:Destroy()

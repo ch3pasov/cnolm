@@ -65,8 +65,8 @@ def create(media):
         run("lune", "run", "ci/encode", cwd=work)
         spec = layout(work, locked)
         (work / "layout.json").write_text(json.dumps(spec, indent=2, sort_keys=True)+"\n")
-        registry = json.loads((ROOT / linked.VERSIONS).read_bytes())["versions"]
-        entries = linked.resolve(spec, registry)
+        registry = json.loads((ROOT / linked.VERSIONS).read_bytes())
+        entries = linked.resolve(spec, registry["versions"], registry.get("assets"))
         shell = linked.linked_files(paths, spec, entries, offline=True)
         preview = work / "preview"
         preview.mkdir()
@@ -81,7 +81,7 @@ def create(media):
             file = work / "models" / (entry["name"] + ".rbxm")
             require(0 < file.stat().st_size < 20_000_000, f"Model too large: {file.name}")
             filename = file.stem + "-" + entry["digest"][:16] + ".rbxm"
-            state = "reuse" if entry["version"] else "unregistered"
+            state = "reuse" if entry["version"] or entry["asset"] else "unregistered"
             records.append({**entry, "file": filename, "state": state,
                             "size": file.stat().st_size, "sha256": build.sha(file.read_bytes())})
         for item in records:
