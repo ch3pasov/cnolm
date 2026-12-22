@@ -3,6 +3,7 @@
 local fs = require("@lune/fs")
 local serde = require("@lune/serde")
 local packed = require("../tests/packed")
+local texture = require("../src/Race/SignalTexture")
 local entries = {
     {"Ride_matte", "StoryData/Ride_matte_1.txt", 512, 128, "signal_texture.py/tube_mask"},
     {"Ride_tracking", "StoryData/Ride_tracking_1.txt", 128, 2, "signal_texture.py/tube_mask"},
@@ -44,10 +45,15 @@ if not fs.isDir(output) then fs.writeDir(output) end
 local manifest = {}
 for _,entry in entries do
     local key,path,w,h,source = unpack(entry)
-    local encoded = fs.readFile("src/Race/"..path)
-    assert(#encoded == lock[path][1] and hash(encoded) == lock[path][2], path)
-    local decoded = packed.b64(nil,buffer.fromstring(encoded))
-    local raw = serde.decompress("zstd",buffer.tostring(decoded))
+    local pixels,width,height=texture[key]()
+    assert(width==w and height==h,key)
+    local raw=buffer.tostring(pixels)
+    if fs.isFile("src/Race/"..path) then
+        local encoded = fs.readFile("src/Race/"..path)
+        assert(#encoded == lock[path][1] and hash(encoded) == lock[path][2], path)
+        local decoded = packed.b64(nil,buffer.fromstring(encoded))
+        assert(serde.decompress("zstd",buffer.tostring(decoded))==raw,path)
+    end
     local file = png(raw,w,h)
     local name = "CNOLM_"..key.."_"..hash(raw):sub(1,12)..".png"
     local dest = output.."/"..name
@@ -56,8 +62,12 @@ for _,entry in entries do
     else
         fs.writeFile(dest,file)
     end
+    local asset=texture.assets[key]
+    local reuse=asset~=nil and asset.rgba==hash(raw)
     manifest[key] = {source=source, path=path, originalHash=lock[path][2], width=w, height=h,
+        status=if reuse then "reuse" else "unregistered",
+        image=if reuse then asset.image else nil, decal=if reuse then asset.decal else nil,
         filename=name, size=#file, sha256=hash(file), rgbaHash=hash(raw)}
-    print(name, w, h, #file)
+    print(name, w, h, #file,manifest[key].status)
 end
 fs.writeFile(output.."/signal.json",serde.encode("json",manifest,true).."\n")

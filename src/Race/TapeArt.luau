@@ -2,6 +2,7 @@
 -- All four strips share one image in both lanes. Geometry, visibility,
 -- perspective and the real-time keyboard layout stay live.
 local Media=require(script.Parent.Media)
+local SignalTexture=require(script.Parent.SignalTexture)
 local Encoding=game:GetService("EncodingService")
 local Art={}
 local V,P,U=Vector3.new,Vector2.new,UDim2.fromOffset
@@ -14,7 +15,7 @@ local function image(media,name,w,h)
 		raw=Encoding:DecompressBuffer(stream,Enum.CompressionAlgorithm.Zstd)
 	else
 		-- A code-only place can produce the signal, never the original captions.
-		local generate=assert(require(script.Parent.SignalTexture)[name],"Missing tape art "..name)
+		local generate=assert(SignalTexture[name],"Missing tape art "..name)
 		raw=generate()
 	end
 	assert(buffer.len(raw)==w*h*4,"Bad tape image "..name)
@@ -25,14 +26,34 @@ end
 -- A single immutable field is shared by all cameras. Never upload or
 -- reallocate a screen-sized image inside the render loop.
 local shared={images={}}
-function Art.tracking()
-	return Content.fromObject(image(shared,"Ride_tracking",128,2))
+-- URI content is not an EditableImage. Keep it out of Media:destroy(), and
+-- never fetch private images in local files, copies or other experiences.
+local fallback={}
+function Art.restricted(name)
+	if game.GameId~=10792381597 or game.PlaceId~=94537388263215 then return nil end
+	local asset=SignalTexture.assets[name]
+	if not asset then return nil end
+	if not fallback[name] then fallback[name]=Content.fromAssetId(asset.image) end
+	return fallback[name]
 end
-function Art.matte()
-	return Content.fromObject(image(shared,"Ride_matte",512,128))
+local function layer(name,loader,...)
+	if fallback[name] then return fallback[name] end
+	local ok,handle=pcall(loader,...)
+	if ok then return Content.fromObject(handle) end
+	local backup=Art.restricted(name)
+	if backup then return backup end
+	error(handle,0)
+end
+function Art.tracking(bank)
+	if bank then return layer("Ride_tracking",bank.image,bank,"Ride_tracking") end
+	return layer("Ride_tracking",image,shared,"Ride_tracking",128,2)
+end
+function Art.matte(bank)
+	if bank then return layer("Ride_matte",bank.image,bank,"Ride_matte") end
+	return layer("Ride_matte",image,shared,"Ride_matte",512,128)
 end
 function Art.raster()
-	return Content.fromObject(image(shared,"TapeField",144,400))
+	return layer("TapeField",image,shared,"TapeField",144,400)
 end
 function Art.words(bank)
 	return image(bank.media,"TapeWords",768,472)
@@ -48,14 +69,14 @@ local bounds={
 }
 function Art.phone(parent,bank)
 	if not bank.signal then return nil end
-	local ok,surface=pcall(image,bank.media,"TapeEdge",192,400)
+	local ok,surface=pcall(layer,"TapeEdge",image,bank.media,"TapeEdge",192,400)
 	if not ok then return nil end
 	local faces={}
 	for i=1,4 do
 		local f=Instance.new("ImageLabel")
 		f.Name=if i<3 then "CaseSignal" else "GlassSignal"
 		f.BackgroundTransparency=1
-		f.ImageContent=Content.fromObject(surface)
+		f.ImageContent=surface
 		f.ImageRectOffset=P((i-1)*24,0)
 		f.ImageRectSize=P(24,400)
 		f.ResampleMode=Enum.ResamplerMode.Pixelated

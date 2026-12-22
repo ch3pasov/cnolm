@@ -12,7 +12,14 @@ local refs={
 	TapeField={144,400,"9b48f3a39f951a5d406db9880b34e813dec04556531dc3d1890d054c90743213","TapeField"},
 }
 local bytes=0
+local seen={}
 for key,ref in refs do
+	local asset=assert(Texture.assets[key])
+	assert(asset.rgba==ref[3],"Stale image registration: "..key)
+	for _,id in {asset.image,asset.decal} do
+		assert(id>0 and id<2^53 and id%1==0 and not seen[id],"Repeated or invalid asset ID")
+		seen[id]=true
+	end
 	local buf,w,h=Texture[key]()
 	assert(w==ref[1] and h==ref[2] and buffer.len(buf)==w*h*4,key)
 	local raw=buffer.tostring(buf)
@@ -24,6 +31,7 @@ for key,ref in refs do
 	end
 	bytes+=#raw
 end
+for key in Texture.assets do assert(refs[key],"Unreviewed fallback: "..key) end
 
 local rb=require("@lune/roblox")
 local alloc=0
@@ -73,3 +81,49 @@ for i=0,60 do
 end
 assert(alloc==3 and live.field.ImageContent==refs.TapeField[3])
 print("Signal textures: 4 exact masks,",bytes,"RGBA bytes, cached across restarts")
+
+-- Roblox links a Decal and an Image for each upload. Verify the exact Image
+-- IDs observed in Creator Hub even if someone later edits both ID columns.
+local requested={}
+env.Instance={new=function(kind) assert(kind=="ImageLabel") return {} end}
+env.Content.fromAssetId=function(id)
+	table.insert(requested,id)
+	return "image-"..string.format("%.0f",id)
+end
+local function client(universe,place)
+	env.game.GameId,env.game.PlaceId=universe,place
+	return luau.load(fs.readFile("src/Race/TapeArt.luau"),{environment=env})()
+end
+local universe,place=10792381597,94537388263215
+local regular=client(universe,place)
+local bank={signal=true,media={images={}},image=function(_,name) return "local-"..name end}
+assert(regular.tracking(bank)=="local-Ride_tracking" and regular.matte(bank)=="local-Ride_matte")
+assert(regular.raster()==refs.TapeField[3])
+assert(regular.phone({},bank)[1].ImageContent==refs.TapeEdge[3])
+assert(#requested==0,"Working devices must not depend on a network request")
+local failures=0
+folder.Media.image=function()
+	failures+=1
+	error("Local image memory limit")
+end
+bank.media.images={}
+bank.image=folder.Media.image
+for _,pair in {{0,0},{universe,place+1},{universe+1,place}} do
+	local copy=client(pair[1],pair[2])
+	assert(not pcall(copy.tracking) and copy.phone({},bank)==nil)
+	assert(copy.restricted("TapeField")==nil and #requested==0,"Unexpected access outside CNOLM")
+end
+failures=0
+local limited=client(universe,place)
+assert(limited.restricted("TapeWords")==nil and limited.restricted("Unknown")==nil)
+for _=1,3 do
+	assert(limited.matte()=="image-92316015138455")
+	assert(limited.tracking(bank)=="image-91583926938165")
+	assert(limited.tracking()=="image-91583926938165")
+	assert(limited.raster()=="image-116770665640948")
+	local faces=limited.phone({},bank)
+	assert(#faces==4)
+	for _,face in faces do assert(face.ImageContent=="image-76910335025586") end
+end
+assert(#requested==4 and failures==4 and next(bank.media.images)==nil,"Keep URI content out of Media cleanup")
+print("Four restricted image references, local fallback isolation and low-memory cache passed")

@@ -258,7 +258,9 @@ function Fx.new(display,sky,mist)
 		for i=1,33 do triangles[i]=sprite(display.scene,triangle) end
 	end
 	self.triangles,self.visibleSparks=triangles,0
-	self.tube=Tube.tracking(display.scene,Local.image("Ride_tracking"),if display.road.level>=5 then .996 else .981,new)
+	local Art=require(script.Parent.TapeArt)
+	local tracking=Local.image("Ride_tracking") or Art.restricted("Ride_tracking")
+	self.tube=Tube.tracking(display.scene,tracking,if display.road.level>=5 then .996 else .981,new)
 	self.signal=Tape.new(display,hud.root)
 	self.flash=box(display.scene,0,0,1,1,white)
 	self.flash.BackgroundTransparency=1
@@ -268,7 +270,7 @@ function Fx.new(display,sky,mist)
 	local point=NumberSequenceKeypoint.new
 	new("UIGradient",self.flash,{Rotation=90,Transparency=NumberSequence.new({
 		point(0,.30),point(.15,.27),point(.4,.06),point(.65,.05),point(1,.04)})})
-	self.tube:mask(display.scene,Local.image("Ride_matte"),new)
+	self.tube:mask(display.scene,Local.image("Ride_matte") or Art.restricted("Ride_matte"),new)
 	return self
 end
 function Fx:set(active)

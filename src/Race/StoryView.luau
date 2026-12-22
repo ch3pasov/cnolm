@@ -134,8 +134,9 @@ function View:create(parent,st,controls,settings,action,saved,staticRoom)
 		self.signal=self.bank.index.Lounge.lighting.signal
 		self.bank.signal=self.signal
 		local Tube=require(script.Parent.TubeFrame)
-		self.tube=Tube.tracking(self.set,Content.fromObject(self.bank:image("Ride_tracking")),1,ui,8)
-		self.tube:mask(self.set,Content.fromObject(self.bank:image("Ride_matte")),ui,9)
+		local Art=require(script.Parent.TapeArt)
+		self.tube=Tube.tracking(self.set,Art.tracking(self.bank),1,ui,8)
+		self.tube:mask(self.set,Art.matte(self.bank),ui,9)
 	end
 	-- The shared room has white placeholders for the metal and panels.
 	-- A slow previous race can reduce actor detail, but the room still

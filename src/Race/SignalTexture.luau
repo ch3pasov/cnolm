@@ -1,7 +1,20 @@
 -- Generate the same four procedural textures as the local desktop build.
--- This module has no asset URLs, original scene pixels or platform dependencies.
+-- All pixel generation is local. Only the published CNOLM client can fall
+-- back to the four pre-rendered masks when editable images are unavailable.
 local Signal=if script then require(script.Parent.VideoSignal) else require("./VideoSignal")
 local Texture={}
+-- Creator Hub returns the Decal ID on upload. ImageContent needs its child
+-- Image ID instead. The suffix in each asset name is the RGBA hash prefix.
+Texture.assets={
+    Ride_matte={image=92316015138455,decal=85437082439501,
+        rgba="9b0d9fa49890364e746e51dca9bbf56bd6d6ed4f272642e69a7847ed999ac549"},
+    Ride_tracking={image=91583926938165,decal=102926174930144,
+        rgba="4adbb6c78561d9511a4f87232de51796fecfc788393020d18c1316d8a7cea30c"},
+    TapeField={image=116770665640948,decal=131246956775686,
+        rgba="9b48f3a39f951a5d406db9880b34e813dec04556531dc3d1890d054c90743213"},
+    TapeEdge={image=76910335025586,decal=105115410809032,
+        rgba="e771982b5aa1d03c7e09d46a3a0782e5e60f53ba34ef2c37cf1902dbfaad9095"},
+}
 local clamp,floor,round=math.clamp,math.floor,math.round
 local function byte(v)
     local x=255*clamp(v,0,1)
