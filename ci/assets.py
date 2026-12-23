@@ -159,7 +159,7 @@ class Journal:
     def find(self, item):
         return self.doc[self.section].get(item["digest"], {})
 
-    def pending(self, api, item, operation):
+    def pending(self, api, item, operation, *, once=False):
         require(roblox.OP.fullmatch(operation), "Invalid operation path")
         deadline = time.monotonic() + 300
         delay = 1
@@ -173,6 +173,8 @@ class Journal:
                 asset = asset_id(body["response"])
                 self.note(item, state="created", asset=asset)
                 return asset
+            if once:
+                return None
             time.sleep(delay)
             delay = min(10, delay * 2)
         raise TimeoutError("Roblox продолжает загрузку. Повторный запуск проверит эту же операцию.")

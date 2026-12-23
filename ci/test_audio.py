@@ -61,12 +61,47 @@ class Recordings(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             self.register()
         self.assertEqual(self.api.writes, 1)
-        self.assertEqual(self.register(approved_only=True), {})
+        with self.assertRaises(TimeoutError):
+            self.register(approved_only=True)
+        self.assertEqual(audio.AudioJournal(self.path).find(self.items[0])["state"], "pending")
+        self.assertEqual(self.api.writes, 1)
         self.api.lost = False
         with patch.object(self.api, "create", side_effect=roblox.RemoteError(roblox.HOST, 429)):
             self.assertEqual(self.register(), {"sfxintro": 90001})
         self.assertEqual(self.register(approved_only=True), {"sfxintro": 90001})
         self.assertEqual(len(self.register()), 41)
+        self.assertEqual(self.api.writes, 41)
+
+    def test_approved_only_finishes_acknowledged_operations_without_post_or_wait(self):
+        # An interruption between receiving the operation and learning the ID
+        # must not force the owner to start a new batch to collect this clip.
+        first, second = self.items[:2]
+        for item in (first, second):
+            op = self.api.create(item, self.root)
+            self.journal.note(item, state="pending", operation=op["path"])
+        get = self.api.get
+
+        def running(path):
+            if path == "/assets/v1/operations/90001":
+                return {"path": "operations/90001", "done": False}
+            return get(path)
+
+        with patch.object(self.api, "create", side_effect=AssertionError("unexpected upload")), \
+                patch("assets.time.sleep", side_effect=AssertionError("unexpected wait")):
+            with patch.object(self.api, "get", side_effect=running) as reads:
+                partial = self.register(approved_only=True)
+                self.assertEqual(partial, {second["name"]: 90002})
+                paths = [call.args[0] for call in reads.call_args_list]
+                self.assertEqual(paths.count("/assets/v1/operations/90001"), 1)
+            self.assertEqual(audio.AudioJournal(self.path).find(first)["state"], "pending")
+            self.api.moderation = "Reviewing"
+            self.assertEqual(self.register(partial, approved_only=True), partial)
+            self.assertEqual(audio.AudioJournal(self.path).find(first)["state"], "created")
+            self.api.moderation = "Approved"
+            ready = self.register(partial, approved_only=True)
+            self.assertEqual(ready, {first["name"]: 90001, second["name"]: 90002})
+            self.assertEqual(self.register(ready, approved_only=True), ready)
+        self.assertEqual(len(self.register(ready)), 41)
         self.assertEqual(self.api.writes, 41)
 
     def test_quota_after_ten_releases_only_accepted_then_resumes(self):

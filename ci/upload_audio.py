@@ -102,16 +102,24 @@ def register(api, journal, items, current, *, recover=None, approved_only=False,
     limited = None
     for n, item in enumerate(missing, 1):
         name = item["name"]
-        status = journal.find(item).get("state")
-        if status == "rejected" or (approved_only and status not in ("created", "approved")):
-            continue
-        if limited and status not in ("created", "approved", "pending"):
+        row = journal.find(item)
+        status = row.get("state")
+        read_only = approved_only or limited is not None
+        if status == "rejected" or (read_only and status not in ("created", "approved", "pending")):
             continue
         print(f"{n}/{len(missing)} · {name} ·", "проверка" if status else "загрузка", flush=True)
         if not status or status == "refused":
             assets.check_private(api)
         try:
-            asset = journal.obtain(api, item, AUDIO)
+            if read_only and status == "pending":
+                # A POST was acknowledged before the previous run stopped.
+                # Check it once without holding up the other accepted clips.
+                asset = journal.pending(api, item, row["operation"], once=True)
+                if asset is None:
+                    print("Roblox ещё обрабатывает запись", name, flush=True)
+                    continue
+            else:
+                asset = journal.obtain(api, item, AUDIO)
         except roblox.RemoteError as exc:
             # Only a definite refusal to create an asset allows a partial release.
             # A throttled read, lost POST or privacy failure must still stop the run.
