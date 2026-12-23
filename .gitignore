@@ -1,5 +1,5 @@
-# Closed by default. Keep archives, generated media, captures, private builds,
-# source exports and workstation launchers outside the remote repository.
+# Closed by default. Keep source exports, recordings, bulk media, builds and
+# workstation launchers local. Only reviewed documentation images go in Git.
 /*
 !/.gitignore
 !/.gitattributes
@@ -10,6 +10,23 @@
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/roblox.yml
+!/docs/
+/docs/*
+!/docs/porting.md
+!/docs/releasing.md
+!/docs/images/
+/docs/images/*
+!/docs/images/first-letter.png
+!/docs/images/flight.jpg
+!/docs/images/lounge.jpg
+!/docs/images/roblox.png
+!/docs/images/tape.png
+!/docs/images/the-bar.jpg
+!/docs/images/the-jump.jpg
+!/docs/images/the-station.jpg
+!/docs/images/title.jpg
+!/docs/images/vape.png
+!/docs/images/wine.png
 !/ci/
 /ci/*
 !/ci/build.py

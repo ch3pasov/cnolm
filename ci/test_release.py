@@ -41,13 +41,32 @@ class Contracts(unittest.TestCase):
 
     def test_event_boundary(self):
         env = dict(GITHUB_ACTIONS="true", GITHUB_REPOSITORY=deploy.REPO, GITHUB_REF="refs/heads/main",
+                   GITHUB_REPOSITORY_ID=str(deploy.REPO_ID), GITHUB_REPOSITORY_OWNER_ID=str(deploy.OWNER_ID),
+                   GITHUB_WORKFLOW_REF=f"{deploy.REPO}/.github/workflows/roblox.yml@refs/heads/main",
                    GITHUB_EVENT_NAME="push", GITHUB_SHA=SHA, GITHUB_RUN_ID="18")
         deploy.context(env)
         deploy.context({**env, "GITHUB_EVENT_NAME":"workflow_dispatch"})
         for key, val in [("GITHUB_REPOSITORY","other/cnolm"), ("GITHUB_REF","refs/heads/test"),
+                         ("GITHUB_REPOSITORY_ID","1"), ("GITHUB_REPOSITORY_OWNER_ID","2"),
+                         ("GITHUB_WORKFLOW_REF",env["GITHUB_WORKFLOW_REF"].replace("roblox.yml","other.yml")),
+                         ("GITHUB_EVENT_NAME","pull_request_target"),
                          ("GITHUB_EVENT_NAME","pull_request"), ("GITHUB_ACTIONS","false")]:
             with self.assertRaises(ValueError):
                 deploy.context({**env, key:val})
+
+    def test_visibility_does_not_change_destination(self):
+        gh = deploy.Ledger("sample", "8")
+        project = dict(id=deploy.REPO_ID, full_name=deploy.REPO, fork=False, default_branch="main",
+                       owner={"id": deploy.OWNER_ID})
+        for private in (True, False):
+            gh.api = Mock(side_effect=[dict(project, private=private), {"object": {"sha": SHA}}])
+            self.assertTrue(gh.current(SHA))
+        for wrong in (dict(fork=True), dict(owner={"id": 1}), dict(default_branch="fork"),
+                      dict(archived=True), dict(id=1), dict(full_name="elsewhere/cnolm")):
+            gh.api = Mock(return_value=dict(project, private=False, **wrong))
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                gh.current(SHA)
+            gh.api.assert_called_once_with("")
 
     def test_repository_changed(self):
         gh = deploy.Ledger("sample", "8")

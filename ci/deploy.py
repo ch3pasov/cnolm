@@ -1,4 +1,4 @@
-"""Release the checked artifact from the current private main branch."""
+"""Release the checked artifact only from the original CNOLM main branch."""
 import json
 import os
 import re
@@ -12,14 +12,27 @@ import roblox
 REPO = "ch3pasov/cnolm"
 OWNER_ID = 50632903
 REPO_ID = 1506297415
+# This stable identifier keeps all pre-launch deployment receipts available.
 ENVIRONMENT = "cnolm-private"
 DASHBOARD = f"https://create.roblox.com/dashboard/creations/experiences/{UNIVERSE}/overview"
 PREFIX = "Published place version "
 
 
+def trusted_repository(repo):
+    """GitHub returns the same numeric identity before and after launch."""
+    return (isinstance(repo, dict) and repo.get("id") == REPO_ID
+            and repo.get("full_name") == REPO and repo.get("fork") is False
+            and isinstance(repo.get("owner"), dict) and repo["owner"].get("id") == OWNER_ID
+            and type(repo.get("private")) is bool and not repo.get("archived"))
+
+
 def context(env):
     require(env["GITHUB_ACTIONS"] == "true" and env["GITHUB_REPOSITORY"] == REPO, "Wrong repository")
+    require(env.get("GITHUB_REPOSITORY_ID") == str(REPO_ID) and
+            env.get("GITHUB_REPOSITORY_OWNER_ID") == str(OWNER_ID), "Unexpected repository or owner")
     require(env["GITHUB_REF"] == "refs/heads/main", "Only main is deployable")
+    require(env.get("GITHUB_WORKFLOW_REF") == f"{REPO}/.github/workflows/roblox.yml@refs/heads/main",
+            "Unexpected deployment workflow")
     require(env["GITHUB_EVENT_NAME"] in ("push", "workflow_dispatch"), "Invalid event")
     require(re.fullmatch("[a-f0-9]{40}", env["GITHUB_SHA"]), "Invalid commit")
     require(re.fullmatch("[0-9]+", env["GITHUB_RUN_ID"]), "Invalid run ID")
@@ -46,16 +59,15 @@ class Ledger:
 
     def current(self, revision):
         info = self.api("")
-        require(info.get("id") == REPO_ID and info.get("private") is True and
-                info["owner"]["id"] == OWNER_ID and info["default_branch"] == "main",
-                "Repository identity or visibility changed")
+        require(trusted_repository(info) and info.get("default_branch") == "main",
+                "Repository identity or default branch changed")
         return self.api("/git/ref/heads/main")["object"]["sha"] == revision
 
     def create(self, record):
         response = self.api("/deployments", dict(
             ref=record["commit"], environment=ENVIRONMENT, auto_merge=False,
             required_contexts=[], production_environment=False,
-            description=f"Private CNOLM · {PROFILE} · {record['content'][:12]}", payload=record))
+            description=f"CNOLM · {PROFILE} · {record['content'][:12]}", payload=record))
         require(response.get("sha") == record["commit"], "No deployment record")
         return int(response["id"])
 
@@ -161,7 +173,7 @@ def main():
     message = deploy(ledger, record, data, key, repair=repair_requested(env))
     print(message)
     with open(env["GITHUB_STEP_SUMMARY"], "a") as fp:
-        print(f"### [CNOLM · private {PROFILE}]({DASHBOARD})\n\n{message}\n", file=fp)
+        print(f"### [CNOLM · {PROFILE}]({DASHBOARD})\n\n{message}\n", file=fp)
         print(f"Commit `{record['commit']}`  \nContent `{record['content']}`  \nBinary `{record['sha256']}`", file=fp)
 
 

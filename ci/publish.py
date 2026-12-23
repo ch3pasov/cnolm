@@ -45,20 +45,20 @@ def locked():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise ValidationError("Загрузка уже запущена в другом терминале.") from None
+            raise ValidationError("Another terminal is already running an upload.") from None
         yield
 
 
 def git(*args):
     proc = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, timeout=120,
                           env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
-    require(proc.returncode == 0, "git " + args[0] + " завершился ошибкой. Проверь состояние main и доступ к origin.")
+    require(proc.returncode == 0, "git " + args[0] + " failed. Check main and your access to origin.")
     return proc.stdout.decode().strip()
 
 
 def clean():
-    require(git("branch", "--show-current") == "main", "Для первой загрузки нужна ветка main.")
-    require(not git("status", "--porcelain"), "Есть незавершённые изменения. Команда не будет их коммитить.")
+    require(git("branch", "--show-current") == "main", "Use the main branch for the initial upload.")
+    require(not git("status", "--porcelain"), "Commit or set aside local changes first. This command leaves them untouched.")
     require(git("rev-parse", "--show-toplevel") == str(ROOT), "Unexpected Git worktree")
     check.check_index()
     check.sources()
@@ -70,15 +70,14 @@ def github(path):
     env.pop("GH_DEBUG", None)
     proc = subprocess.run(["gh", "api", "--hostname", "github.com", "--method", "GET",
                            "repos/" + REPO + path], env=env, cwd=ROOT, capture_output=True, timeout=45)
-    require(proc.returncode == 0, "GitHub CLI не смог прочитать " + REPO + path.split("?")[0])
+    require(proc.returncode == 0, "GitHub CLI could not read " + REPO + path.split("?")[0])
     return json.loads(proc.stdout)
 
 
 def remote():
     repo = github("")
-    require(str(repo["id"]) == str(deploy.REPO_ID) and repo["owner"]["id"] == deploy.OWNER_ID and
-            repo["private"] is True and repo["full_name"] == REPO and repo["default_branch"] == "main"
-            and not repo.get("archived") and repo["permissions"]["push"], "Нужен приватный ch3pasov/cnolm с правом push.")
+    require(deploy.trusted_repository(repo) and repo.get("default_branch") == "main"
+            and repo.get("permissions", {}).get("push") is True, "Expected push access to ch3pasov/cnolm.")
     revision = github("/git/ref/heads/main")["object"]["sha"]
     require(re.fullmatch("[a-f0-9]{40}", revision), "Invalid remote revision")
     return revision
@@ -88,34 +87,34 @@ def preflight(local, *, allowed=None):
     allowed = SETUP if allowed is None else allowed
     for args in ((), ("--push",)):
         require(git("remote", "get-url", *args, "--all", "origin") in
-                {"git@github.com:" + REPO + ".git", URL + ".git"}, "Неверный origin.")
+                {"git@github.com:" + REPO + ".git", URL + ".git"}, "Unexpected origin.")
     head = remote()
     require(git("ls-remote", "origin", "refs/heads/main").split() == [head, "refs/heads/main"],
-            "Несовпадение main между Git и GitHub.")
+            "Git and the GitHub API disagree about main.")
     if local != head:
-        require(git("merge-base", head, local) == head, "Удалённая main изменилась. Загрузка остановлена.")
+        require(git("merge-base", head, local) == head, "Remote main changed. Upload stopped.")
         changed = set(git("diff", "--name-only", head, local).splitlines())
         require(changed and changed <= allowed and not git("rev-list", "--merges", head+".."+local),
-                "Локально есть другие коммиты. Выпусти их отдельно.")
+                "Release unrelated local changes separately.")
         # Check each commit, not only the final tree. A removed file can persist in history.
         for rev in git("rev-list", head+".."+local).splitlines():
             paths = git("diff-tree", "--no-commit-id", "-r", "--name-only", rev).splitlines()
-            require(set(paths) <= allowed, "Найдены посторонние файлы в истории.")
+            require(set(paths) <= allowed, "Unexpected files in the commit history.")
             for path in paths:
                 require(git("rev-parse", rev+":"+path) == git("rev-parse", local+":"+path),
-                        "Найдены промежуточные изменения. Проверь историю перед отправкой.")
+                        "Review the intermediate changes before pushing.")
     workflow = github("/actions/workflows/roblox.yml")
-    require(workflow["id"] == receive.WORKFLOW and workflow["state"] == "active", "CNOLM Actions отключён.")
+    require(workflow["id"] == receive.WORKFLOW and workflow["state"] == "active", "The CNOLM workflow is disabled.")
     require(any(s["name"]=="ROBLOX_API_KEY" for s in github("/actions/secrets?per_page=100")["secrets"]),
-            "Не найден ROBLOX_API_KEY в GitHub Actions.")
-    print("GitHub ·", REPO, "· private · main", head[:8], "· Actions OK", flush=True)
+            "Missing ROBLOX_API_KEY in GitHub Actions.")
+    print("GitHub ·", REPO, "· main", head[:8], "· Actions OK", flush=True)
     return head
 
 
 def local_models(media=None):
     source = media or next((p for p in (ROOT / "build/FromGitHub/CNOLM.rbxl", ROOT / "build/CNOLM.rbxl",
                                ROOT / "src/Race") if p.exists()), None)
-    require(source and source.resolve() == source, "Не найдена локальная полная версия CNOLM.")
+    require(source and source.resolve() == source, "Could not find a complete local copy of CNOLM.")
     return pack.create(source)
 
 
@@ -148,7 +147,7 @@ def validate_shell(config, directory, models):
 
 
 def save_registry(config, base, journal):
-    require(clean() == base, "main изменилась во время загрузки.")
+    require(clean() == base, "The main branch changed during upload.")
     if json.loads(CONFIG.read_bytes()) == config:
         return base
     require(config["profile"] == "linked" and all(t["asset"] or t["version"]
@@ -166,7 +165,7 @@ def save_registry(config, base, journal):
         raise
     head = clean()
     require(git("rev-parse", "HEAD^") == base and git("diff", "--name-only", base, head) == linked.VERSIONS
-            and json.loads(CONFIG.read_bytes()) == config, "Некорректный локальный коммит. Push отменён.")
+            and json.loads(CONFIG.read_bytes()) == config, "Unexpected local commit. Push cancelled.")
     journal.doc["commit"] = head
     journal.save()
     return head
@@ -174,7 +173,7 @@ def save_registry(config, base, journal):
 
 def delivery(head, fingerprint):
     rows = github("/deployments?environment=" + deploy.ENVIRONMENT + "&per_page=1")
-    require(rows, "GitHub не вернул подтверждения публикации.")
+    require(rows, "GitHub returned no deployment receipt.")
     row = rows[0]
     payload = row["payload"]
     if isinstance(payload, str):
@@ -184,12 +183,12 @@ def delivery(head, fingerprint):
             payload["universe"] == build.UNIVERSE and payload["place"] == build.PLACE and
             payload["content"] == fingerprint and
             (head == row["sha"] or git("merge-base", row["sha"], head) == row["sha"]),
-            "GitHub не подтвердил полную сборку CNOLM для этой main.")
+            "GitHub did not confirm the full CNOLM build for this revision of main.")
     statuses = github(f'/deployments/{int(row["id"])}/statuses?per_page=1')
-    require(statuses and statuses[0]["state"] == "success", "Нет подтверждения от Roblox.")
+    require(statuses and statuses[0]["state"] == "success", "Roblox has not confirmed the deployment.")
     result = statuses[0]["description"]
     require(result.startswith(deploy.PREFIX) and roblox.VERSION.fullmatch(result[len(deploy.PREFIX):]),
-            "Не получен номер версии Roblox.")
+            "The Roblox version number is missing.")
     return dict(commit=head, deployment=row["sha"], content=fingerprint, place=build.PLACE,
                 universe=build.UNIVERSE, profile="linked", version=int(result[len(deploy.PREFIX):]),
                 sha256=payload["sha256"])
@@ -208,37 +207,37 @@ def await_actions(head, fingerprint, timeout=1050):
                 print(URL+"/actions/runs/"+str(row["id"]), flush=True)
                 announced = row["id"]
             if row["status"] == "completed":
-                require(row["conclusion"] == "success", "Actions не завершился успешно. Проверь лог запуска выше.")
+                require(row["conclusion"] == "success", "The Actions run did not succeed. Check the run log above.")
                 run_id = receive.select_run(head, [row])
-                require(remote() == head, "За время доставки main изменилась.")
+                require(remote() == head, "The main branch changed during delivery.")
                 return {**delivery(head, fingerprint), "run":run_id}
         time.sleep(8)
-    raise TimeoutError("Actions ещё не подтвердил доставку. Повтори ту же команду, чтобы проверить результат.")
+    raise TimeoutError("Waiting for confirmation from Actions. Run the same command to check progress.")
 
 
 def send(base, head, fingerprint, *, allowed=None):
-    require(clean() == head, "main изменилась перед отправкой.")
+    require(clean() == head, "The main branch changed before the push.")
     current = remote()
-    require(current in (base, head), "Удалённая main изменилась. Push отменён.")
+    require(current in (base, head), "Remote main changed. Push cancelled.")
     if current != head:
         require((preflight(head) if allowed is None else preflight(head, allowed=allowed)) == base,
-                "Проверь актуальность main.")
+                "Check that main is up to date.")
         # Explicit refspec, ordinary fast-forward only. No tags or other branches.
         git("-c", "push.followTags=false", "push", "--no-follow-tags", "origin", head+":refs/heads/main")
     receipt = await_actions(head, fingerprint)
     assets.atomic_json(STATE / "release.json", receipt)
-    print("Roblox подтвердил версию", receipt["version"], "·", PLAY, flush=True)
+    print("Roblox confirmed version", receipt["version"], "·", PLAY, flush=True)
     return receipt
 
 
 @contextmanager
 def cloud(terminal_key):
     if terminal_key:
-        require(sys.stdin.isatty() and sys.stderr.isatty(), "Ввод ключа доступен только в локальном терминале.")
+        require(sys.stdin.isatty() and sys.stderr.isatty(), "Enter the key in a local terminal.")
         import warnings
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
-            yield assets.KeyCloud(getpass.getpass("Временный ключ Open Cloud (ввод скрыт) — "))
+            yield assets.KeyCloud(getpass.getpass("Temporary Open Cloud key (hidden) · "))
     else:
         print(studio_cloud.HELP, "\n", pack.OUTPUT, flush=True)
         with studio_cloud.Client() as rpc:
@@ -251,7 +250,7 @@ def cloud(terminal_key):
                     try:
                         api.close_own_place()
                     except Exception:
-                        print("Закрой открытый для загрузки плейс в Studio вручную.", file=sys.stderr)
+                        print("Close the upload session in Studio manually.", file=sys.stderr)
 
 
 def studio_access(api, operation):
@@ -263,7 +262,7 @@ def studio_access(api, operation):
         if exc.status != 403 or not isinstance(api, studio_cloud.StudioCloud) or not sys.stdin.isatty():
             raise
         print(studio_cloud.HELP, "\n", pack.OUTPUT)
-        if input("Если ты изменил разрешения, введи OK для повтора. Enter — выход. ").strip() != "OK":
+        if input("After changing permissions, enter OK to retry or press Enter to exit · ").strip() != "OK":
             raise
     return operation()
 
@@ -277,27 +276,27 @@ def execute(args):
         return
     active = current["profile"] == "linked" and all(e["asset"] or e["version"] for e in entries)
     if not args.check and active and upstream == head:
-        print("Полная конфигурация уже в main. Проверяю статус, файлы не отправляются.")
+        print("The full configuration is on main. Checking status without sending any files.")
         return send(upstream, head, build.digest(build.bundle(check.sources())))
     models = local_models(getattr(args, "media", None))
     if args.check:
         preview = current if active else dict(profile="linked", versions={},
               assets={row["digest"]:1000+i for i,row in enumerate(layout["packs"])})
         validate_shell(preview, pack.OUTPUT, models)
-        print("Локальная проверка пройдена. Все 8 пакетов доступны. Ничего не отправлено.")
+        print("All eight content banks passed the local check. Nothing uploaded.")
         return
     journal = assets.Journal(STATE / "journal.json")
-    print("Цель — закрытая CNOLM, плейс", build.PLACE, "·", URL, flush=True)
-    print("В Roblox пойдут только отсутствующие модели. В main — код и ID. Actions обновит игру.")
-    print("Запускай загрузку только при наличии прав на материалы по условиям Roblox.")
-    require(sys.stdin.isatty(), "Запусти из Terminal.")
+    print("Target · private CNOLM place", build.PLACE, "·", URL, flush=True)
+    print("Roblox will receive only missing models. GitHub will receive code and IDs. Actions will update the game.")
+    print("Only continue if you have the rights required to upload this content under Roblox terms.")
+    require(sys.stdin.isatty(), "Run this command in a terminal.")
     with cloud(args.key) as api:
         studio_access(api, lambda: assets.check_private(api))
-        confirmation = input("Доступ PRIVATE проверен. Введи CNOLM для загрузки или Enter для отмены — ")
-        require(confirmation.strip() == "CNOLM", "Загрузка отменена.")
+        confirmation = input("Confirmed PRIVATE. Type CNOLM to upload or press Enter to cancel · ")
+        require(confirmation.strip() == "CNOLM", "Upload cancelled.")
         config = studio_access(api, lambda: assets.register(api, journal, pack.OUTPUT, models, current, args.recover))
         fingerprint = validate_shell(config, pack.OUTPUT, models)
-        require(remote() == upstream, "Удалённая main изменилась за время проверки.")
+        require(remote() == upstream, "Remote main changed during the check.")
         studio_access(api, lambda: assets.check_private(api))
         commit = save_registry(config, head, journal)
     return send(upstream, commit, fingerprint)
@@ -321,13 +320,13 @@ if __name__ == "__main__":
     try:
         main()
     except (ValidationError, TimeoutError, roblox.Rejected, roblox.RemoteError) as exc:
-        print("Остановлено —", exc, file=sys.stderr)
+        print("Stopped ·", exc, file=sys.stderr)
         if isinstance(exc, roblox.RemoteError) and exc.status in (401, 403):
-            print("Проверь разрешения и аккаунт владельца CNOLM.", file=sys.stderr)
+            print("Check permissions and the account that owns CNOLM.", file=sys.stderr)
         sys.exit(1)
     except (KeyboardInterrupt, EOFError):
-        print("Остановлено. Принятые операции останутся в журнале.", file=sys.stderr)
+        print("Stopped. The journal retains accepted operations.", file=sys.stderr)
         sys.exit(130)
     except Exception as exc:
-        print("Остановлено —", type(exc).__name__, "· проверь build/PrivateUpload и GitHub Actions.", file=sys.stderr)
+        print("Stopped ·", type(exc).__name__, "· check build/PrivateUpload and GitHub Actions.", file=sys.stderr)
         sys.exit(1)

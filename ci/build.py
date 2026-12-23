@@ -125,18 +125,41 @@ def verify_artifact(folder, paths):
     return record
 
 
+def practice(paths, commit, destination=None):
+    """Run the same local course in CI and Studio, outside the release directory."""
+    files = range_files(paths)
+    fingerprint = digest(files)
+    with TemporaryDirectory(prefix="cnolm-practice-") as stage:
+        work = Path(stage)
+        prepare(work, files, commit, fingerprint, profile="range")
+        run("lune", "run", "range_test", cwd=work)
+        run("rojo", "build", "cloud.project.json", "-o", "CNOLM.rbxl", cwd=work)
+        inspect_binary(work, commit, fingerprint, profile="range")
+        if destination is not None:
+            require(destination.resolve() == destination, "Unexpected practice output link")
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes((work / "CNOLM.rbxl").read_bytes())
+            print("Open in Roblox Studio and press Play:", destination)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify", type=Path, help="Check a downloaded Actions artifact instead of building")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify", type=Path, help="Check a downloaded Actions artifact instead of building")
+    mode.add_argument("--practice", action="store_true",
+                      help="Build the self-contained Studio test track without campaign assets")
     args = parser.parse_args()
     paths = sources()
-    layout, entries = linked.config()
+    if args.practice:
+        practice(paths, revision(), ROOT / "build/Practice/CNOLM-Practice.rbxl")
+        return
     if args.verify:
         verify_artifact(args.verify, paths)
         return
     # Compile the real loader and all typed readers in a disposable folder,
     # even before the private models have approved Roblox version IDs.
     if PROFILE == "range":
+        layout, entries = linked.config()
         shell = linked.linked_files(paths, layout, entries, offline=True)
         with TemporaryDirectory(prefix="cnolm-dry-run-") as stage:
             check = Path(stage)
@@ -152,10 +175,7 @@ def main():
         if PROFILE == "range":
             run("lune", "run", "range_test", cwd=work)
         else:
-            with TemporaryDirectory(prefix="cnolm-range-") as stage:
-                practice = Path(stage)
-                prepare(practice, range_files(paths), commit, content, profile="range")
-                run("lune", "run", "range_test", cwd=practice)
+            practice(paths, commit)
         run("rojo", "build", "cloud.project.json", "-o", "CNOLM.rbxl", cwd=work)
         inspect_binary(work, commit, content)
         place = (work / "CNOLM.rbxl").read_bytes()
@@ -166,7 +186,7 @@ def main():
         OUT.mkdir(exist_ok=True, parents=True)
         (OUT / "CNOLM.rbxl").write_bytes(place)
         (OUT / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True)+"\n")
-        print("Verified private candidate", len(place), "bytes", content)
+        print("Verified code-only candidate", len(place), "bytes", content)
 
 
 if __name__ == "__main__":

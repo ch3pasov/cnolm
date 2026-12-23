@@ -127,7 +127,7 @@ def check_asset(info, item, expected, *, details=None):
             and info.get("description") == details["description"], "Unrecognized or archived asset")
     state = (info.get("moderationResult") or {}).get("moderationState")
     if state == "Rejected":
-        raise ModerationRejected(f'Roblox отклонил {item["name"]} ({expected}). Автоповтора нет.')
+        raise ModerationRejected(f'Roblox rejected {item["name"]} ({expected}). Automatic retries are disabled.')
     require(state in ("Reviewing", "Unspecified", None, "Approved"), "Unknown moderation state")
     return state == "Approved" and info.get("isPublished", True) is True
 
@@ -168,7 +168,7 @@ class Journal:
             require(body.get("path", operation) == operation, "Wrong asset operation")
             if body.get("error"):
                 self.note(item, state="failed", operation=operation)
-                raise ValidationError(f'Roblox не создал {item["name"]}. См. журнал операции.')
+                raise ValidationError(f'Roblox could not create {item["name"]}. See the operation log.')
             if body.get("done") is True:
                 asset = asset_id(body["response"])
                 self.note(item, state="created", asset=asset)
@@ -177,7 +177,7 @@ class Journal:
                 return None
             time.sleep(delay)
             delay = min(10, delay * 2)
-        raise TimeoutError("Roblox продолжает загрузку. Повторный запуск проверит эту же операцию.")
+        raise TimeoutError("Roblox is still uploading. Run the command again to check the same operation.")
 
     def obtain(self, api, item, directory):
         row = self.find(item)
@@ -186,7 +186,7 @@ class Journal:
         if row.get("state") == "pending":
             return self.pending(api, item, row["operation"])
         require(not row or row.get("state") == "refused",
-                f'Нет подтверждения для {title(item)}. Проверь Creator Hub перед повтором. См. .github/README.md.')
+                f'No receipt for {title(item)}. Check Creator Hub before retrying. See docs/releasing.md.')
         self.validate_file(item, directory)
         self.note(item, state="sending")
         try:
@@ -230,7 +230,7 @@ def register(api, journal, directory, plan, config, recover=None, wait=1800):
         if not asset:
             previous = journal.find(item)
             check_private(api)
-            print("Проверяю" if previous else "Загружаю", item["name"], flush=True)
+            print("Checking" if previous else "Uploading", item["name"], flush=True)
             asset = journal.obtain(api, item, directory)
         registry[digest] = asset
         pending[digest] = item
@@ -248,9 +248,9 @@ def register(api, journal, directory, plan, config, recover=None, wait=1800):
         if pending:
             names = ", ".join(item["name"] for item in pending.values())
             if names != last:
-                print("Жду одобрения Roblox — " + names, flush=True)
+                print("Waiting for Roblox approval · " + names, flush=True)
                 last = names
             if time.monotonic() >= deadline:
-                raise TimeoutError("Модерация продолжается. Запусти команду позже, файлы уже учтены.")
+                raise TimeoutError("Moderation is still in progress. Run the command later to resume from the saved receipts.")
             time.sleep(15)
     return {"profile": "linked", "versions": versions, "assets": registry}

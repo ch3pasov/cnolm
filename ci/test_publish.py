@@ -154,7 +154,7 @@ class Upload(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             self.register()
         self.api.moderation = "Rejected"
-        with self.assertRaisesRegex(ValidationError, "отклонил"):
+        with self.assertRaisesRegex(ValidationError, "rejected"):
             self.register()
         self.api.moderation = "Approved"
         self.register()
@@ -242,7 +242,8 @@ class Upload(unittest.TestCase):
 
 class Actions(unittest.TestCase):
     def setUp(self):
-        repo = {"id": deploy.REPO_ID, "owner":{"id":deploy.OWNER_ID}, "private":True}
+        repo = {"id": deploy.REPO_ID, "owner":{"id":deploy.OWNER_ID}, "private":False,
+                "full_name":deploy.REPO, "fork":False}
         self.runinfo = dict(head_sha=COMMIT,head_branch="main",event="push", workflow_id=receive.WORKFLOW,
                             path=".github/workflows/roblox.yml",status="completed",conclusion="success",id=556,
                             repository=repo,head_repository=repo)
@@ -273,10 +274,13 @@ class Actions(unittest.TestCase):
         git.assert_not_called()
 
     @patch("publish.github")
-    def test_public_or_wrong_project_is_not_allowed(self, gh):
-        gh.return_value = {"id":deploy.REPO_ID, "owner":{"id":deploy.OWNER_ID},"private":False}
-        with self.assertRaisesRegex(ValidationError,"приватный"):
-            publish.remote()
-        gh.return_value = {"id":111}
-        with self.assertRaises(ValidationError):
-            publish.remote()
+    def test_public_upstream_still_requires_push_access(self, gh):
+        repo = dict(id=deploy.REPO_ID, owner={"id":deploy.OWNER_ID}, full_name=deploy.REPO,
+                    fork=False, default_branch="main", permissions={"push":True})
+        for private in (True, False):
+            gh.side_effect = [dict(repo, private=private), {"object":{"sha": COMMIT}}]
+            self.assertEqual(publish.remote(), COMMIT)
+        for wrong in (dict(id=111), dict(fork=True), dict(permissions={"push":False}), dict(archived=True)):
+            gh.side_effect = [dict(repo, private=False, **wrong)]
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValidationError,"push access"):
+                publish.remote()

@@ -34,9 +34,15 @@ jobs:
         run: python3 ci/check.py
       - name: Drive the course and validate the serialized place
         run: python3 ci/build.py
-      - name: Keep the verified private build
+      - name: Keep the verified code-only build
         id: package
-        if: github.event_name != 'pull_request' && github.event.repository.private
+        if: >-
+          github.repository == 'ch3pasov/cnolm' &&
+          github.repository_id == '1506297415' &&
+          github.repository_owner_id == '50632903' &&
+          !github.event.repository.fork &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cnolm-${{ github.run_id }}-${{ github.run_attempt }}
@@ -51,9 +57,10 @@ jobs:
     name: Update CNOLM place
     needs: verify
     if: >-
+      github.repository == 'ch3pasov/cnolm' &&
       github.repository_id == '1506297415' &&
       github.repository_owner_id == '50632903' &&
-      github.event.repository.private &&
+      !github.event.repository.fork &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       needs.verify.outputs.artifact != ''
@@ -61,6 +68,7 @@ jobs:
       contents: read
       deployments: write
     concurrency:
+      # Keep the original lock across the visibility change.
       group: cnolm-roblox-private
       cancel-in-progress: false
     runs-on: ubuntu-24.04

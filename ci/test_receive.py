@@ -16,10 +16,11 @@ COMMIT = "b" * 40
 
 
 def success():
+    repo = dict(owner=dict(id=client.OWNER_ID), id=client.REPO_ID, full_name=client.REPO,
+                fork=False, private=False)
     return dict(workflow_id=client.WORKFLOW, path=".github/workflows/roblox.yml", id=700,
                 head_sha=COMMIT, head_branch="main", event="push", status="completed", conclusion="success",
-                repository=dict(owner=dict(id=client.OWNER_ID), id=client.REPO_ID, private=True),
-                head_repository=dict(id=client.REPO_ID))
+                repository=repo, head_repository=dict(repo))
 
 
 def archive(*, commit=COMMIT, change=None, extra=None):
@@ -60,8 +61,10 @@ class Receiver(unittest.TestCase):
         with self.assertRaises(ValidationError):
             client.select_run(COMMIT, [])
 
-    def test_no_forks_transfers_or_public_repo(self):
-        for path, value in (("repository.private", False), ("repository.id", 3),
+    def test_no_forks_transfers_or_missing_identity(self):
+        for path, value in (("repository.private", None), ("repository.id", 3),
+                            ("repository.fork", True), ("head_repository.fork", True),
+                            ("head_repository.full_name", "other/cnolm"),
                             ("head_repository.id", 3), ("repository.owner.id", 3)):
             row = success()
             obj = row

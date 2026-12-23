@@ -1,5 +1,6 @@
-"""These regressions use only hashes and small synthetic files."""
+"""Check the source boundary, documentation stills and local build inputs."""
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -32,6 +33,37 @@ class LocalContent(unittest.TestCase):
                            ("test.json", b"ghp_" + b"a"*38), ("test.md", b"-" * 3 + b"BEGIN RSA " + b"PRIVATE KEY-----")]:
             with self.subTest(name=path), self.assertRaises(ValidationError):
                 check.review(path, data, {path})
+
+    def test_only_exact_reviewed_documentation_images_are_accepted(self):
+        paths = set(sources())
+        self.assertEqual(set(check.STILLS), {p for p in paths if p.startswith("docs/images/")})
+        for path in check.STILLS:
+            raw = (check.ROOT / path).read_bytes()
+            with self.subTest(path=path):
+                self.assertTrue(raw.startswith(b"\x89PNG\r\n\x1a\n" if path.endswith(".png") else b"\xff\xd8\xff"))
+                check.review(path, raw, paths)
+                with self.assertRaises(ValidationError):
+                    check.review(path, raw + b"extra", paths)
+                with self.assertRaises(ValidationError):
+                    check.review(path, raw, set())
+        for name in ("docs/images/new.jpg", "src/Race/tape.png", "docs/images/../title.jpg"):
+            with self.subTest(name=name), self.assertRaises(ValidationError):
+                check.review(name, b"not an approved file", {name})
+
+    def test_documentation_uses_tracked_files(self):
+        paths = set(sources())
+        linked = set()
+        for name in (".github/README.md", "docs/porting.md", "docs/releasing.md"):
+            self.assertIn(name, paths)
+            source = check.ROOT / name
+            links = re.findall(r'(?:\]\(|(?:href|src)=")([^)"\s]+)', source.read_text(encoding="utf-8"))
+            for link in links:
+                if link.startswith(("https://", "#")):
+                    continue
+                path = (source.parent / link.split("#")[0]).resolve().relative_to(check.ROOT).as_posix()
+                self.assertIn(path, paths, f"{name} links to an untracked file: {link}")
+                linked.add(path)
+        self.assertFalse(set(check.STILLS) - linked, "Remove unused documentation stills")
 
     def test_remote_tree_excludes_every_locked_path(self):
         paths = sources()

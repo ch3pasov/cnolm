@@ -14,15 +14,15 @@ import roblox
 
 APP = Path("/Applications/RobloxStudio.app")
 MCP = APP / "Contents/MacOS/StudioMCP"
-HELP = ("В Studio открой MCP → MCP Permissions для CNOLM. Проверь universe:read, asset:read, "
-        "asset:write и доступ к папке build/Content. Затем повтори команду.")
+HELP = ("In Studio, open MCP → MCP Permissions for CNOLM. Check universe:read, asset:read, "
+        "asset:write and access to build/Content, then retry.")
 ALLOWED = {"list_roblox_studios", "close_place", "open_cloud_invoke"}
 
 
 class Client:
     """One outstanding request. Don't log API bodies, credentials or user session metadata."""
     def __enter__(self):
-        require(MCP.is_file(), "Установи Roblox Studio в /Applications.")
+        require(MCP.is_file(), "Install Roblox Studio in /Applications.")
         self.child = subprocess.Popen([str(MCP)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.DEVNULL, bufsize=0)
         self.buffer = b""
@@ -33,7 +33,7 @@ class Client:
             self.send({"method":"notifications/initialized"})
             tools = {t["name"]: t for t in self.rpc("tools/list", {})["tools"]}
             require(ALLOWED.issubset(tools) and "files" in tools["open_cloud_invoke"]["inputSchema"]["properties"],
-                    "Эта версия StudioMCP не поддерживает загрузку файлов. Обнови Roblox Studio.")
+                    "This version of StudioMCP does not support file uploads. Update Roblox Studio.")
             return self
         except BaseException:
             self.__exit__()
@@ -65,7 +65,7 @@ class Client:
                 if not select.select([self.child.stdout], [], [], timeout)[0]:
                     break
                 chunk = os.read(self.child.stdout.fileno(), 65536)
-                require(chunk, "StudioMCP закрыл соединение.")
+                require(chunk, "StudioMCP closed the connection.")
                 self.buffer += chunk
                 require(len(self.buffer) < 4_000_000, "Unexpected MCP response size")
                 continue
@@ -82,7 +82,7 @@ class Client:
                 continue
             require(reply.get("id") == self.serial and "result" in reply, "StudioMCP request failed")
             return reply["result"]
-        raise TimeoutError("Roblox Studio не ответила. Проверь окно редактора.")
+        raise TimeoutError("Roblox Studio did not respond. Check the editor window.")
 
     def call(self, name, **args):
         require(name in ALLOWED, "Unexpected Studio operation")
@@ -154,9 +154,9 @@ class StudioCloud:
             # Use Studio's documented EditPlace task. Never replace an open project.
             subprocess.run(["/usr/bin/open", "-n", "-a", str(APP), "--args", "--task", "EditPlace",
                             "--placeId", str(PLACE), "--universeId", str(UNIVERSE)], check=True)
-            print("Открываю облачную CNOLM. При необходимости войди в Studio и включи MCP.", flush=True)
+            print("Opening the cloud copy of CNOLM. Sign in to Studio and enable MCP if needed.", flush=True)
         elif not any(target(row) for row in rows):
-            print("Останови Play в облачной CNOLM, чтобы вернуться в режим Edit.", flush=True)
+            print("Stop the CNOLM playtest in Studio to return to Edit mode.", flush=True)
         end = time.monotonic()+240
         while time.monotonic() < end:
             for row in rows:
@@ -167,7 +167,7 @@ class StudioCloud:
                     return
             time.sleep(2)
             rows = self.studios()
-        raise TimeoutError("В Studio не открыта закрытая CNOLM или отключён MCP.")
+        raise TimeoutError("Open the private CNOLM place in Studio and enable MCP.")
 
     def close_own_place(self):
         if self.opened and any(row.get("id")==self.opened and target(row) for row in self.studios()):

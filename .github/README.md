@@ -1,140 +1,63 @@
-# CNOLM · Roblox
+<a href="https://www.roblox.com/games/94537388263215/CRAP-No-One-Loves-Me"><img src="../docs/images/title.jpg" width="100%" alt="CRAP! No One Loves Me — open the game on Roblox"></a>
 
-[![Проверки и доставка](https://github.com/ch3pasov/cnolm/actions/workflows/roblox.yml/badge.svg)](https://github.com/ch3pasov/cnolm/actions/workflows/roblox.yml)
+<p align="center">
+  <strong><a href="https://www.roblox.com/games/94537388263215/CRAP-No-One-Loves-Me">Play on Roblox</a></strong>
+  &nbsp; · &nbsp; <a href="../docs/porting.md">Making the port</a>
+  &nbsp; · &nbsp; <a href="#build-the-practice-track">Build the practice track</a>
+  &nbsp; · &nbsp; <a href="../docs/releasing.md">Builds and releases</a>
+</p>
 
-[Играть в Roblox](https://play.roblox.com/games/start?placeId=94537388263215) · [Creator Hub](https://create.roblox.com/dashboard/creations/experiences/10792381597/overview) · [История обновлений](https://github.com/ch3pasov/cnolm/deployments) · [Как собрать полную игру](#полная-игра)
+# CRAP! No One Loves Me
 
-[Профиль сборки](../ci/versions.json) определяет содержимое следующего выпуска. Профиль `range` запускает проверочную трассу, а `linked` — кампанию с баром, обучением, восемью трассами и финалом. Фактическую версию показывает [история Roblox](https://create.roblox.com/dashboard/creations/experiences/10792381597/places/94537388263215/version-history). В Web Play и Player проигрываются записи из [реестра звука](../src/Race/AudioIds.luau). Пока для записи нет доступного ID, звучит встроенное переложение. Локальная сборка для Mac умеет читать WAV с диска.
+An unofficial Roblox port of [Arcane Kids’ 2015 game](https://www.torahhorse.com/index.php/work/crap-no-one-loves-me/), written in Luau.
 
-## Первый запуск полной версии в закрытой CNOLM
+Pick a stranger on a phone in a purple bar. Climb through the window. A little way down the line, a sign welcomes you to **THE END OF YOUR LIFE**. This is the tutorial.
 
-На исходном Mac откройте Terminal и выполните одну команду.
+<p align="center">
+  <a href="../docs/images/the-bar.jpg"><img src="../docs/images/the-bar.jpg" width="49%" alt="Choosing a character on a phone in the purple lounge"></a>
+  <a href="../docs/images/the-station.jpg"><img src="../docs/images/the-station.jpg" width="49%" alt="The turquoise station under a pink sky, with a coffin in each gate"></a>
+</p>
 
-```sh
-~/Documents/Roblox/CNOLM/Upload.command
-```
+From there you ride a coffin through [eight courses](../src/Race/Courses.luau). Play solo or share a screen with a second player on the same device. Each Roblox server takes one account.
 
-1. Команда проверит приватную `main`, назначение `origin`, действующий workflow и наличие секрета Actions. Из локальной игры она подготовит восемь моделей с данными. Roblox Studio откроет облачную CNOLM. Если этот плейс уже открыт, остановите Play.
-2. Войдите как владелец CNOLM. В правом нижнем углу Studio откройте **MCP → MCP Permissions**. Для этой игры нужны `universe:read`, `asset:read`, `asset:write` и доступ к папке `build/Content` внутри CNOLM в разделе Local file access. [Инструкция Roblox](https://create.roblox.com/docs/studio/mcp-open-cloud). Права выдаёт владелец. Их можно убрать после завершения.
-3. В Terminal проверьте цель. При наличии прав на размещение материалов по [условиям Roblox](https://en.help.roblox.com/hc/en-us/articles/115004647846-Roblox-Terms-of-Use) введите **CNOLM**. Пустой ответ отменяет загрузку. Наличие архива и закрытый режим сами по себе таких прав не предоставляют.
-4. Оставьте Terminal открытым. Команда создаст недостающие модели в личном аккаунте Roblox и дождётся одобрения. После проверки клиентского загрузчика она сохранит ID в `ci/versions.json` и отправит подготовленные коммиты в приватную `main`. В GitHub попадут только код, документация и реестр с контрольными суммами. Модели и записи остаются за пределами Git. Настройки аудитории, копирования и обучения ИИ не меняются.
-5. Дождитесь строки **Roblox подтвердил версию**. В `build/PrivateUpload/release.json` останутся номер версии, коммит и ID запуска Actions. Зайдите в [новую сессию](https://www.roblox.com/games/94537388263215/CNOLM). Проверьте вступление, выбор героя в баре, заезд и переход на следующую трассу. Ответ сервиса подтверждает публикацию файла. Работу графики, загрузку моделей и звук проверяйте в Player.
+[![A coffin clears a purple bend high above the road, with a giant watching from the skyline](../docs/images/the-jump.jpg)](../docs/images/the-jump.jpg)
 
-**После первого выпуска** обычные изменения кода доставляются через push в `main`. Mac, Studio и повторный запуск команды для этого не требуются. При одинаковом содержимом CI пропускает публикацию. Профиль `range` заблокирован после успешной доставки `linked`. Откат к предыдущей полной версии выполняется возвратом конкретной правки кода или реестра в Git.
+## How to fly a coffin
 
-### Музыка и эффекты
+| Action | Keyboard | Second keyboard layout | Gamepad |
+| --- | --- | --- | --- |
+| Steer | W A S D | Arrow keys | Left stick |
+| Join, select or jump | C | . | A |
+| Dive | V | / | X |
 
-Восемь моделей содержат партитуры. Оригинальные записи требуют отдельных Audio ID. На исходном Mac команда `./Upload.command --audio --check` без сети сверяет 41 файл из `assets/Audio` с [контрольными суммами](../ci/audio.lock.json), длительностями и списком игровых событий. Проверка собирает временный плейс с тестовыми номерами. Эти номера в Git не попадают.
+For thrust, release jump after takeoff, then press and hold it again. On touchscreens, use the stick and the two on-screen buttons.
 
-Только при наличии необходимых прав на музыку и записи по [условиям Roblox](https://en.help.roblox.com/hc/en-us/articles/23359485439124-Audio-Upload-License-Agreement) запустите `./Upload.command --audio` (или `python3 ci/upload_audio.py`). В скрытом запросе Terminal введите временный ключ владельца с доступом `universe:read`, `asset:read`, `asset:write`. Подтвердите загрузку словом `CNOLM`. Скрипт проверяет закрытый плейс и владельца, отправляет только недостающие WAV с нулевой ожидаемой ценой и проверяет модерацию. Он не открывает доступ для других авторов. После проверки он коммитит только реестр ID и ждёт подтверждения новой версии от Actions.
+## One letter in the bar
 
-Сохраните локальный журнал `build/PrivateUpload/audio.json`. Если Roblox отклонит очередную загрузку с HTTP 429, скрипт прекратит отправку и проверит уже принятые файлы. Одобренные записи подключатся сразу, остальные пока продолжат звучать через синтезатор. Когда лимит снимут, повторите `./Upload.command --audio`. Чтобы подключить только принятые записи без новых загрузок, запустите `./Upload.command --audio --approved-only`.
+| Windows | Roblox |
+| :---: | :---: |
+| ![The original neon sign reads The Vape Beyond](../docs/images/vape.png) | ![The Roblox sign reads The Tape Beyond](../docs/images/tape.png) |
 
-Если Terminal закрылся после того, как Roblox выдал номер операции, `--approved-only` проверит и её. Пока Roblox обрабатывает файл, команда перейдёт к следующему. Повторный запуск подхватит результат без повторной отправки.
+We changed **The Vape Beyond** to **The Tape Beyond**. It took one letter to turn the shop sign into a VHS joke. It took two attempts to make that letter look like a T.
 
-Отклонённые модерацией записи автоматически не отправляются. Если ответ о создании потерян, сначала проверьте инвентарь в Creator Hub. Для найденной записи используйте `./Upload.command --audio --recover sfxintro ID`, подставив имя из журнала и настоящий ID. Только после подтверждения отсутствия записи в инвентаре вместо ID можно указать `absent`.
+[See the failed first attempt, compare the opening credits, and find out why the phone came apart →](../docs/porting.md)
 
-### Если запуск прервался
+## Build the practice track
 
-- Повторите ту же команду. Подтверждённые модели сохраняются в `build/PrivateUpload/journal.json`, незавершённые операции опрашиваются повторно. Не удаляйте журнал до появления всех ID в Git. Через 30 минут ожидания модерации команда остановится, её можно запустить позже. При отклонении проверьте причину в Creator Hub.
-- Если связь пропала во время самой отправки и ID операции неизвестен, найдите модель по имени из терминала в [Creator Hub](https://create.roblox.com/dashboard/creations/development-items). Сверьте название и описание. Для восстановления запустите ту же команду с `--recover ИМЯ ID`, например с именем `Effects` и фактическим ID модели. Только если убедились, что модели нет, вместо ID допустимо указать `absent`. Это разрешит новую отправку ровно этого файла.
-- Если коммит уже попал в GitHub, повторный запуск проверит тот же выпуск. При ошибке Actions сначала устраните причину, затем нажмите **Re-run failed jobs** в [истории](https://github.com/ch3pasov/cnolm/actions). При ошибке чтения приватности проверьте доступ к чтению CNOLM у ключа Actions. Для обновления кода этому ключу не нужен доступ к загрузке моделей.
-- Проверка `Upload.command --check` проходит локально с тестовыми ID без сетевых запросов к GitHub и Roblox. `Upload.command --github` только читает состояние GitHub. Проверки не запрашивают ключей и не запускают Studio.
-- Альтернативный режим для терминала без Studio — `Upload.command --key`. Вводите отдельный [ключ Open Cloud](https://create.roblox.com/docs/cloud/auth/api-keys) с правами на чтение CNOLM и чтение и создание собственных ассетов только в скрытом запросе Terminal. Не указывайте ключ в команде, Git или чате. Основной вариант использует вход в Studio.
-- Оболочка `Upload.command` хранится только на исходном Mac. В новой копии проекта эквивалентная команда — `python3 ci/publish.py --media /path/to/CNOLM.rbxl`. Для неё нужны чистая локальная `main`, полный файл с совпадающими контрольными суммами, Git, авторизованный GitHub CLI и версии Lune и Rojo из `rokit.toml`.
-
-### Управление на проверочной трассе
-
-| Действие | Клавиатура | Геймпад |
-| --- | --- | --- |
-| Направление | W A S D | Левый стик |
-| Прыжок | C | A |
-| Ускорение в прыжке | Отпустить и снова удерживать C | Отпустить и снова удерживать A |
-| Нырок | V | X |
-| Начать проверочный заезд заново | R | Y |
-
-На сенсорном экране есть стик, две кнопки и значок перезапуска. После обновления начните новую игровую сессию. CI не перезапускает работающие серверы.
-
-### Графика и доступ
-
-В [настройках CNOLM](https://create.roblox.com/dashboard/creations/experiences/10792381597/game-details) включено **Enable Mesh / Image APIs**. В проверочной гонке [SignalTexture](../src/Race/SignalTexture.luau) рассчитывает рамку, полосы и чересстрочную развёртку при первом использовании. Четвёртая текстура нужна для цветных краёв телефона в баре.
-
-Если Roblox не выделит память для изображения, [TapeArt](../src/Race/TapeArt.luau) использует [закрытые копии четырёх текстур](https://create.roblox.com/dashboard/creations/development-items?activeTab=Decal&inventoryAssetTypes=Image&inventoryQuery=CNOLM). Запросы разрешены в коде только для основного плейса CNOLM. Каждая пара Image и Decal имеет доступ Restricted. Распространение декалей через Creator Store выключено. Сама платформа разрешает владельцу использовать свои материалы во всех собственных играх.
-
-Команда `lune run tools/export_signal` создаёт четыре PNG и `build/AssetReview/signal.json` и не обращается к Roblox. При совпадении полного SHA-256 пикселей статус `reuse` указывает на уже загруженную пару. Для рендеринга используйте ID **Image**. ID **Decal** из окна загрузки ведёт к отдельной карточке. При изменении пикселей статус будет `unregistered`. Перед заменой ID проверьте права доступа к обоим объектам. [Тест](../tests/signal_assets.luau) проверяет пиксели, резервный путь на устройствах с малым объёмом памяти и изоляцию локальных копий. Работу сети и модерацию проверяйте отдельно в Roblox.
-
-При обновлении проверяйте [доступ к игре](https://create.roblox.com/dashboard/creations/experiences/10792381597/audience-reach), [копирование места](https://create.roblox.com/dashboard/creations/experiences/10792381597/places/94537388263215/permissions) и строку CNOLM в [Data sharing](https://create.roblox.com/settings/data-collection?tab=experiences). Эти параметры независимы. Для отдельных файлов действуют [собственные правила доступа Roblox](https://create.roblox.com/docs/projects/assets/privacy).
-
-## Как выпустить изменение
-
-1. Измените [игровой код](../src) или [проверочную сцену](../cloud). Для нового файла добавьте явное исключение в [список разрешённых путей](../.gitignore). Исходные данные, записи экрана, архивы и готовые места в репозиторий не входят.
-2. Подготовьте выбранные файлы через `git add`, посмотрите `git diff --cached` и выполните проверки ниже. Для обычного редактирования через GitHub достаточно дождаться зелёной проверки в pull request.
-3. Отправьте коммит в `main` или влейте проверенный pull request. [Actions](https://github.com/ch3pasov/cnolm/actions) заново компилирует Luau, прогоняет тестовый заезд и проверяет скрипты в готовом двоичном файле. На pull request задача доставки отключена.
-4. Откройте итог запуска. Строка **Roblox confirmed** содержит номер версии, полученный от Roblox. **Unchanged** означает, что та же игровая сборка уже подтверждена. Правка документации и повторный запуск больше ничего в Roblox не отправляют. Если выбран профиль `linked`, все игровые модули обновляются в основном плейсе.
-
-### Локальная проверка
-
-Установите Python 3.9 или новее, Git с поддержкой `ls-files --format`, Rojo и Lune из [rokit.toml](../rokit.toml). В корне рабочего дерева выполните команды.
+You can drive a small procedural track directly from this repository. It uses the game's steering, jumps and collision code. You only need Git, Python 3.9+, [Rojo 7.8.1 and Lune 0.10.5](../rokit.toml) on your path, plus Roblox Studio to play.
 
 ```sh
-python3 -m unittest discover -s ci -p 'test_*.py'
-python3 ci/check.py
-python3 ci/build.py
+git clone https://github.com/ch3pasov/cnolm.git
+cd cnolm
+python3 ci/build.py --practice
 ```
 
-Файл для Studio появится в `build/Cloud/CNOLM.rbxl`, рядом будет `receipt.json`. Первая проверка кода читает и Git-индекс, и рабочую копию. Запускайте её до отправки коммита. Файл `default.project.json` описывает полную версию и требует восстановленных локальных данных.
+Open `build/Practice/CNOLM-Practice.rbxl` in Studio and press **F5**. Press **R** or gamepad **Y** to restart the run. No API key or campaign files are needed.
 
-У каждого запуска на `main` есть приватный архив на 10 дней. Внутри находятся place и его контрольные суммы. Чтобы проверить распакованный архив без ключа, укажите папку, в которой находятся оба файла.
+For the bar, music, story and all nine starts, [play the full game on Roblox](https://www.roblox.com/games/94537388263215/CRAP-No-One-Loves-Me). The campaign uses separate Roblox assets. The [build guide](../docs/releasing.md) covers local builds with compatible material, tests and how a change reaches the live game.
 
-```sh
-python3 ci/build.py --verify /path/to/artifact
-```
+## Credits
 
-Код сверяется с текущей рабочей копией. Если отпечаток игры совпал с предыдущей доставкой, номер коммита в активной версии может быть старше последнего коммита документации. Смотрите журнал доставки, чтобы отличить созданный архив от действительно отправленного.
+Arcane Kids made the original game for Fantastic Arcade. [Ben Esposito’s project page](https://www.torahhorse.com/index.php/work/crap-no-one-loves-me/) tells its story. The [Roblox port](https://github.com/ch3pasov/cnolm) is an independent preservation project by [ch3pasov](https://github.com/ch3pasov).
 
-## Полная игра
-
-### Получить изменения из GitHub в Studio
-
-Если у вас уже есть локальный полный файл с материалами, можно обновлять его игровую логику после каждого успешного выпуска. Установите [GitHub CLI](https://cli.github.com/) с доступом к этому репозиторию, Python 3.9+ и Lune из [rokit.toml](../rokit.toml). Запустите из доверенной копии проекта команду
-
-```sh
-python3 ci/receive.py --media /path/to/previous/CNOLM.rbxl
-```
-
-Откройте `build/FromGitHub/CNOLM.rbxl` и нажмите **F5**. Номер коммита, запуск Actions и контрольные суммы находятся в `build/FromGitHub/check.json`. На исходном Mac эту операцию выполняет отдельный локальный запуск **Play GitHub.command** с поддержкой оригинального микса. Для обычной игры без обновления остаётся **Play.command**.
-
-Команда читает приватную `main` и проверяет успешный результат именно её текущего коммита. Потребуется сеть и доступ на чтение GitHub. Ключ Roblox не используется. Из архива GitHub берётся только игровой код. Локальный сборщик компилирует Luau, сохраняет оформление предпросмотра и материалы из полного файла и повторно проверяет результат. Входной файл, открытые игровые копии и рабочая ветка не меняются. Повторный запуск проверяет обе сохранённые копии по хешам. Если CI ещё работает, источник данных изменился или ветка сдвинулась при сборке, команда остановится. Это также работает после истечения срока хранения архивов Actions, пока GitHub хранит успешный запуск.
-
-### Собрать из текущей рабочей копии
-
-Нужен один локальный источник данных. Подойдёт уже проверенная полная сборка CNOLM для Roblox или каталог `src/Race` с восстановленными материалами. Исходный [Windows-архив](https://archive.org/details/CNOLMWin) служит эталоном. Сам ZIP нельзя подставить вместо подготовленного набора данных.
-
-```sh
-python3 ci/full.py --media /path/to/previous/CNOLM.rbxl
-```
-
-В старом рабочем дереве достаточно `python3 ci/full.py`. Дополнительный флаг `--artifact /path/to/artifact` сверяет движок с архивом Actions. Сборщик читает только 934 входных объекта из [списка контрольных сумм](../ci/content.lock.json). Код берёт из текущей версии Git. Облегчённая версия и неполные наборы не подходят.
-
-Флаг `--all-routes` запускает 18 заездов без графики. Для каждой трассы проверяется прямой старт и выезд со станции. Тест нажимает кнопки через InputModel, проверяет победу и способ финиша, а затем записывает результаты в `build/Full/receipt.json`. Это отдельная проверка симуляции. Проверяйте графику и звук в Studio.
-
-Откройте `build/Full/CNOLM.rbxl` в Studio, нажмите **F5** и выберите **Play**. Получится автономный файл с баром, тремя героями, обучением, восемью основными трассами, аранжировками и финалом. Оригинальный микс для Mac остаётся у локального запускающего приложения. Исходный файл и рабочий `Play.command` сборщик не изменяет.
-
-### Как используются ранее загруженные материалы
-
-[Локальная упаковка](../ci/pack.py) создаёт восемь моделей без исполняемых скриптов и проверяет их содержимое. В `build/Content/plan.json` статус `reuse` указывает на уже зарегистрированный набор. Для обновления материалов сначала проверьте новые `ci/content.lock.json` и `ci/models.lock.json` и зафиксируйте их локально отдельно от игровых правок. Запустите загрузчик с `--media` и путём к новой полной сборке. Изменившиеся модели получат новые ID. Прежние ID сохраняются для отката.
-
-В [реестре](../ci/versions.json) ключом служит SHA-256 содержимого. Для новых наборов в `assets` хранится ID модели. В `versions` допускаются только глобальные AssetVersionId. Поле `revisionId` из [Assets API](https://create.roblox.com/docs/cloud/guides/usage-assets) обозначает порядковый номер версии и для этого не подходит.
-
-[Сервер](../delivery/Load.server.luau) получает модели через [InsertService](https://create.roblox.com/docs/reference/engine/classes/InsertService), проверяет типы, число и контрольные суммы всех страниц. [Клиент](../delivery/Gate.luau) ждёт готовности последней страницы. Автономный [тест](../ci/load_test.luau) использует локальные файлы и воспроизводит задержку, сбой запроса, потерю и повреждение пакета. [Workflow](workflows/roblox.yml) публикует только проверенный плейс с игровым кодом и ссылками. Возрастная анкета не заполняется автоматически.
-
-## Восстановление
-
-| Что произошло | Что делать |
-| --- | --- |
-| Регрессия после коммита | Откатите нужный игровой коммит через `git revert` и отправьте результат в `main`. При возврате к предыдущей версии CI сравнит её с последней доставленной. |
-| Неясно, завершилась ли операция | Запустите workflow заново с выключенным `repair`. Если ID операции сохранён, CI сначала проверит его. При неизвестном результате сверьте историю версий в Creator Hub. |
-| Игра изменена из Studio или подтверждена недоставка | Откройте **Actions → CNOLM → Run workflow** на `main`. Включайте `repair` только после ручной сверки. Он может принудительно создать ещё одну версию. |
-| Ошибка 401 или 403 | Проверьте ключ **CNOLM GitHub Actions** в Creator Hub. По [правилам Roblox](https://create.roblox.com/docs/cloud/auth/api-keys) ключ может отключиться через 60 дней без использования или обновления. Замену храните только в [Actions Secrets](https://github.com/ch3pasov/cnolm/settings/secrets/actions) под именем `ROBLOX_API_KEY`. |
-
-[Доставка](https://create.roblox.com/docs/cloud/guides/usage-place-publishing) настроена на приватный `ch3pasov/cnolm`, universe `10792381597`, place `94537388263215`. Для записи нужна область `universe:publish` для этой игры. Для полной версии CI проверяет владельца и главный плейс CNOLM. Обновления кода профиля `linked` разрешены для этой игры со статусом `PRIVATE` или `PUBLIC`. Локальные команды первичной загрузки моделей и аудио по-прежнему требуют `PRIVATE`. При запуске сервер Roblox заменяет на барной вывеске одну букву, чтобы получить The Tape Beyond. Локальный оригинал сохраняется. Видимость игры контролируется в Creator Hub. Изменение кода не переводит игру в публичный режим.
+The original artwork, music and recordings belong to their respective creators. This repository includes selected stills for documentation. It does not distribute the campaign asset packs or grant permission to reuse the original materials.

@@ -1,4 +1,4 @@
-"""Bring the successful private main revision into a local Studio copy.
+"""Bring the verified upstream main revision into a local Studio copy.
 
 This client only makes GitHub GET requests. Downloaded files are data for
 the local compiler, never Python, build tools or scripts executed by Lune.
@@ -17,7 +17,7 @@ from zipfile import ZipFile, BadZipFile
 
 from build import sha
 from check import ROOT, ValidationError, allowed, require, review, run
-from deploy import REPO, REPO_ID, OWNER_ID
+from deploy import REPO, REPO_ID, OWNER_ID, trusted_repository
 from full import LOCK, content_lock
 
 WORKFLOW = 463146167
@@ -52,9 +52,8 @@ def select_run(commit, runs):
                 or row["event"] not in ("push", "workflow_dispatch")
                 or row["status"] != "completed" or row["conclusion"] != "success"):
             continue
-        repo = row["repository"]
-        require(repo["id"] == REPO_ID and repo["private"] is True and repo["owner"]["id"] == OWNER_ID
-                and row["head_repository"]["id"] == REPO_ID, "Unexpected project")
+        require(trusted_repository(row.get("repository")) and trusted_repository(row.get("head_repository")),
+                "Unexpected project")
         require(type(row["id"]) is int and row["id"] > 0, "Invalid workflow run")
         return row["id"]
     raise ValidationError("No successful CNOLM run for current main. Check Actions before retrying.")

@@ -34,9 +34,9 @@ def plan():
 def read_audio(item, directory):
     path = directory / item["file"]
     require(path.resolve() == path and path.is_relative_to(directory) and path.is_file()
-            and 44 < path.stat().st_size < 20_000_000, "Проверь WAV — " + item["file"])
+            and 44 < path.stat().st_size < 20_000_000, "Check the WAV file · " + item["file"])
     data = path.read_bytes()
-    require(build.sha(data) == item["digest"], "WAV изменился — " + item["file"])
+    require(build.sha(data) == item["digest"], "WAV contents changed · " + item["file"])
     with wave.open(BytesIO(data), "rb") as f:
         rate, frames = f.getframerate(), f.getnframes()
         require(f.getnchannels() in (1, 2) and f.getsampwidth() == 2 and f.getcomptype() == "NONE"
@@ -55,7 +55,7 @@ def validate_local(items):
         data, duration = read_audio(item, AUDIO)
         require(abs(index[item["name"]]["duration"] - duration) < .001, "Audio length mismatch " + item["name"])
         total += len(data)
-    print(f"Проверены {len(items)} WAV · {total:,} байт · треки, фон и SFX", flush=True)
+    print(f"Verified {len(items)} WAV files · {total:,} bytes · music, ambience and sound effects", flush=True)
 
 
 def metadata(item):
@@ -95,7 +95,7 @@ def register(api, journal, items, current, *, recover=None, approved_only=False,
     if recover:
         name, value = recover
         match = [item for item in items if item["name"] == name and name not in current]
-        require(len(match) == 1, "Неизвестная или уже подключённая запись.")
+        require(len(match) == 1, "Unknown or already connected recording.")
         journal.recover(api, match[0], value)
     missing = [i for i in items if i["name"] not in current]
     pending = {}
@@ -107,7 +107,7 @@ def register(api, journal, items, current, *, recover=None, approved_only=False,
         read_only = approved_only or limited is not None
         if status == "rejected" or (read_only and status not in ("created", "approved", "pending")):
             continue
-        print(f"{n}/{len(missing)} · {name} ·", "проверка" if status else "загрузка", flush=True)
+        print(f"{n}/{len(missing)} · {name} ·", "checking" if status else "uploading", flush=True)
         if not status or status == "refused":
             assets.check_private(api)
         try:
@@ -116,7 +116,7 @@ def register(api, journal, items, current, *, recover=None, approved_only=False,
                 # Check it once without holding up the other accepted clips.
                 asset = journal.pending(api, item, row["operation"], once=True)
                 if asset is None:
-                    print("Roblox ещё обрабатывает запись", name, flush=True)
+                    print("Roblox is still processing", name, flush=True)
                     continue
             else:
                 asset = journal.obtain(api, item, AUDIO)
@@ -127,8 +127,8 @@ def register(api, journal, items, current, *, recover=None, approved_only=False,
             if exc.status != 429 or row.get("state") != "refused" or row.get("status") != 429:
                 raise
             limited = exc
-            print("Roblox ограничил загрузку (HTTP 429). Проверяю уже принятые записи. "
-                  "Когда лимит снимут, повтори Upload.command --audio.", flush=True)
+            print("Roblox rate limit reached (HTTP 429). Checking accepted recordings. "
+                  "Once the limit resets, run python3 ci/upload_audio.py again.", flush=True)
             continue
         require(asset not in current.values() and asset not in pending, "Duplicate audio asset")
         pending[asset] = item
@@ -152,7 +152,7 @@ def register(api, journal, items, current, *, recover=None, approved_only=False,
                 del pending[asset]
         if not pending or approved_only:
             break
-        print("На проверке Roblox —", ", ".join(i["name"] for i in pending.values()), flush=True)
+        print("Awaiting Roblox review ·", ", ".join(i["name"] for i in pending.values()), flush=True)
         if time.monotonic() >= deadline:
             break
         time.sleep(25)
@@ -160,7 +160,7 @@ def register(api, journal, items, current, *, recover=None, approved_only=False,
 
 
 def verify(ids):
-    require(build.PROFILE == "linked", "Полный плейс ещё не подключён.")
+    require(build.PROFILE == "linked", "The full place is not linked yet.")
     files = build.bundle(check.sources())
     registry.install(files, registry.render(ids))
     fingerprint = build.digest(files)
@@ -184,11 +184,11 @@ def write(data):
 
 def commit(head, ids):
     data = registry.render(ids)
-    require(publish.clean() == head, "Во время загрузки изменилась main.")
+    require(publish.clean() == head, "The main branch changed during upload.")
     old = REGISTRY.read_bytes()
     if old == data:
         return head
-    require(registry.parse(old).items() <= ids.items(), "Изменился реестр звука.")
+    require(registry.parse(old).items() <= ids.items(), "The audio registry changed.")
     write(data)
     try:
         publish.git("commit", "--only", "-m", f"Connect {len(ids)} verified Roblox audio recordings",
@@ -199,7 +199,7 @@ def commit(head, ids):
         raise
     new = publish.clean()
     require(publish.git("diff", "--name-only", head, new) == registry.PATH and REGISTRY.read_bytes() == data,
-            "Неожиданные изменения. Push отменён.")
+            "Unexpected changes. Push cancelled.")
     return new
 
 
@@ -211,37 +211,37 @@ def execute(args):
         # Non-persisted test IDs exercise the exact build path, including early audio.
         verify({item["name"]: n for n, item in enumerate(items, 10001)})
         check.run("lune", "run", "ci/client_test")
-        print(f"Подключено {len(current)}/{len(items)}. Локальная проверка завершена. Ничего не отправлено.")
+        print(f"Connected {len(current)}/{len(items)}. Local check complete. Nothing uploaded.")
         return
     head = publish.clean()
     upstream = publish.preflight(head, allowed=ALLOWED)
     if head != upstream or len(current) == len(items):
-        print("Проверяю доставку уже подключённых записей. WAV не отправляются.")
+        print("Checking the deployment of linked recordings. No WAV files will be sent.")
         return publish.send(upstream, head, verify(current), allowed=ALLOWED)
     validate_local(items)
     journal = AudioJournal(JOURNAL)
-    print(f"Закрытая CNOLM · {build.PLACE} · в игре {len(current)}/{len(items)} записей")
-    print("Оригиналы идут в Roblox. В приватный GitHub попадут только ID и контрольные суммы.")
-    print("Ключ Open Cloud владельца · universe:read, asset:read, asset:write.")
+    print(f"Private CNOLM · {build.PLACE} · {len(current)}/{len(items)} recordings linked")
+    print("Roblox receives audio files. GitHub receives only asset IDs and checksums.")
+    print("Owner Open Cloud key · universe:read, asset:read, asset:write.")
     if not args.approved_only:
-        print("Продолжай только при наличии прав на загрузку записей и музыки в Roblox.")
+        print("Continue only if you have the rights to upload these recordings and music to Roblox.")
         print("https://en.help.roblox.com/hc/en-us/articles/23359485439124-Audio-Upload-License-Agreement")
     with publish.cloud(True) as client:
         api = AudioCloud(client)
         assets.check_private(api)
-        message = "подключения одобренных записей" if args.approved_only else "подтверждения прав и загрузки"
-        require(input(f"Плейс PRIVATE. Введи CNOLM для {message} или Enter для отмены — ").strip() == "CNOLM",
-                "Отменено.")
+        message = "link approved recordings" if args.approved_only else "confirm the rights and upload"
+        require(input(f"Place is PRIVATE. Type CNOLM to {message} or press Enter to cancel · ").strip() == "CNOLM",
+                "Cancelled.")
         active = register(api, journal, items, current, recover=args.recover, approved_only=args.approved_only)
-        print(f"Проверено для игры {len(active)}/{len(items)}.")
+        print(f"Verified {len(active)}/{len(items)} for the game.")
         if len(active) < len(items):
-            print("Остались —", ", ".join(i["name"] for i in items if i["name"] not in active))
-            print("После модерации повтори Upload.command --audio --approved-only. Новых загрузок не будет.")
+            print("Remaining ·", ", ".join(i["name"] for i in items if i["name"] not in active))
+            print("After moderation, run python3 ci/upload_audio.py --approved-only. No files will be uploaded.")
         if active == current:
-            print("Новых одобренных записей нет. Игра не изменена.")
+            print("No new approvals. Game unchanged.")
             return
         fingerprint = verify(active)
-        require(publish.remote() == upstream, "Удалённая main изменилась.")
+        require(publish.remote() == upstream, "Remote main changed.")
         assets.check_private(api)
         new = commit(head, active)
     return publish.send(upstream, new, fingerprint, allowed=ALLOWED)
@@ -250,9 +250,9 @@ def execute(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--check", action="store_true", help="проверка без сети и ключа")
-    group.add_argument("--approved-only", action="store_true", help="подключить одобренные без новых загрузок")
-    group.add_argument("--recover", nargs=2, metavar=("NAME", "ID_OR_ABSENT"), help="сверка потерянного ответа")
+    group.add_argument("--check", action="store_true", help="check local files without network access or a key")
+    group.add_argument("--approved-only", action="store_true", help="link approved recordings without uploading any files")
+    group.add_argument("--recover", nargs=2, metavar=("NAME", "ID_OR_ABSENT"), help="reconcile an interrupted request")
     args = parser.parse_args()
     with publish.locked():
         execute(args)
@@ -262,16 +262,16 @@ if __name__ == "__main__":
     try:
         main()
     except (ValidationError, TimeoutError, roblox.Rejected, roblox.RemoteError) as exc:
-        print("Остановлено —", exc, file=sys.stderr)
+        print("Stopped ·", exc, file=sys.stderr)
         if isinstance(exc, roblox.RemoteError) and exc.status in (401, 403):
-            print("Проверь срок ключа и доступ владельца к CNOLM и аудио.", file=sys.stderr)
+            print("Check the key expiry and owner access to CNOLM.", file=sys.stderr)
         if isinstance(exc, roblox.RemoteError) and exc.status == 429:
-            print("Лимит Roblox. Дождись сброса перед повтором.", file=sys.stderr)
-        print("Уже принятые записи учтены. Для одобренных — Upload.command --audio --approved-only.", file=sys.stderr)
+            print("Roblox rate limit reached. Wait for it to reset before retrying.", file=sys.stderr)
+        print("Accepted recordings are saved. To link approved audio, run python3 ci/upload_audio.py --approved-only.", file=sys.stderr)
         sys.exit(1)
     except (KeyboardInterrupt, EOFError):
-        print("Остановлено. Принятые операции останутся в журнале.", file=sys.stderr)
+        print("Stopped. The journal retains accepted operations.", file=sys.stderr)
         sys.exit(130)
     except Exception as exc:
-        print("Остановлено —", type(exc).__name__, "· проверь build/PrivateUpload и GitHub Actions.", file=sys.stderr)
+        print("Stopped ·", type(exc).__name__, "· check build/PrivateUpload and GitHub Actions.", file=sys.stderr)
         sys.exit(1)
