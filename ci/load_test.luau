@@ -14,6 +14,30 @@ rb.implementMethod("Instance","WaitForChild",function(self,key)
     return assert(self:FindFirstChild(key),"Missing "..self.Name.."."..key)
 end)
 local encoding={Base64Decode=Packed.b64}
+function encoding:DecompressBuffer(value,codec)
+    assert(codec==rb.Enum.CompressionAlgorithm.Zstd)
+    return buffer.fromstring(serde.decompress("zstd",buffer.tostring(value)))
+end
+function encoding:CompressBuffer(value,codec,level)
+    assert(codec==rb.Enum.CompressionAlgorithm.Zstd and level==3)
+    return buffer.fromstring(serde.compress("zstd",buffer.tostring(value)))
+end
+function encoding:Base64Encode(value)
+    local chars="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local bytes=buffer.len(value)
+    local output=buffer.create((bytes+2)//3*4)
+    for i=0,bytes-1,3 do
+        local a=buffer.readu8(value,i)
+        local b=if i+1<bytes then buffer.readu8(value,i+1) else 0
+        local c=if i+2<bytes then buffer.readu8(value,i+2) else 0
+        local pos=i//3*4
+        buffer.writeu8(output,pos,chars:byte(1+a//4))
+        buffer.writeu8(output,pos+1,chars:byte(1+(a%4)*16+b//16))
+        buffer.writeu8(output,pos+2,if i+1<bytes then chars:byte(1+(b%16)*4+c//64) else 61)
+        buffer.writeu8(output,pos+3,if i+2<bytes then chars:byte(1+c%64) else 61)
+    end
+    return output
+end
 function encoding:ComputeStringHash(s,algo)
     assert(algo==rb.Enum.HashAlgorithm.Sha256)
     local binary=serde.hash("sha256",s):gsub("%x%x",function(pair)
@@ -130,8 +154,10 @@ local function run(scenario)
         return luau.load(src or obj.Source,{environment=env,debugName=obj.Name})()
     end
     local mounted=call(folder.Mount)
+    local typeset=call(folder.TapeSign)
     env.require=function(module)
         if module==folder.Mount then return mounted end
+        if module==folder.TapeSign then return typeset end
         assert(module==folder.Versions)
         return rows
     end
@@ -185,6 +211,13 @@ local function run(scenario)
         if layout.modules[path] then
             assert(call(obj)~=nil,"Reader failed: "..path)
             tables+=1
+        elseif path=="StoryData/Sign_1.txt" then
+            assert(not storage.CNOLMOpening.StoryData:FindFirstChild("Sign_1"))
+            local bytes=encoding:Base64Decode(buffer.fromstring(obj.Value))
+            local pixels=encoding:DecompressBuffer(bytes,rb.Enum.CompressionAlgorithm.Zstd)
+            assert(serde.hash("sha256",buffer.tostring(pixels))==
+                "a282dc9b5f6431443309fed2b844d3cb9d0c0efa72d7cc8d40b5c2740e1fa1c0","Wrong lounge sign")
+            assert(#obj.Value<190000,"Sign does not fit the original page")
         else
             assert(serde.hash("sha256",obj.Value)==record[2],path)
             texts+=1
@@ -193,7 +226,7 @@ local function run(scenario)
     local courses=serde.decode("json",race.RaceData.Index.Value)
     for i=0,8 do assert(courses["race"..i]) end
     print("Recovered from failed request and delayed page,",#rows,"banks,",tables,
-          "readers,",texts,"text hashes, 9 courses")
+          "readers,",texts,"text hashes, The Tape Beyond, 9 courses")
 end
 
 run("missing")

@@ -6,6 +6,7 @@ local Replicated=game:GetService("ReplicatedStorage")
 local Encoding=game:GetService("EncodingService")
 local sources=require(script.Parent.Versions)
 local Mount=require(script.Parent.Mount)
+local typeset=require(script.Parent.TapeSign)
 local race=Storage:WaitForChild("Race")
 local marker=Replicated:WaitForChild("CNOLMRelease")
 local hex={}
@@ -48,6 +49,16 @@ local function opening()
 	end
 	root:SetAttribute("ReadyCount",#root:GetDescendants())
 	root.Parent=Replicated
+end
+
+local function loungeSign()
+	local page=race.StoryData.Sign_1
+	-- The placement of the capital is specific to this source typeface.
+	assert(hash(page.Value)=="afc260523a625986a44350b9ad45f2fb30a62acbfe519ae221583133e30a3730","Unexpected sign layout")
+	local codec=Enum.CompressionAlgorithm.Zstd
+	local pixels=Encoding:DecompressBuffer(Encoding:Base64Decode(buffer.fromstring(page.Value)),codec)
+	typeset(pixels)
+	page.Value=buffer.tostring(Encoding:Base64Encode(Encoding:CompressBuffer(pixels,codec,3)))
 end
 
 local function load(spec)
@@ -108,6 +119,9 @@ local function prepare()
 	while finished<2 do task.wait(.03) end
 	assert(not failed,failed)
 	assert(done==total,"Incomplete content")
+	-- Only the Roblox edition uses the new name. Finish it in ServerStorage,
+	-- before either the local solo camera or a second view can see the room.
+	loungeSign()
 	race:SetAttribute("ReadyCount",#race:GetDescendants())
 	race.Parent=Replicated
 end

@@ -46,6 +46,7 @@
 /delivery/*
 !/delivery/Decode.luau
 !/delivery/Mount.luau
+!/delivery/TapeSign.luau
 !/delivery/Load.server.luau
 !/delivery/Gate.luau
 !/delivery/Boot.client.luau

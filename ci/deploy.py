@@ -134,7 +134,7 @@ def deploy(ledger, record, data, key, *, repair=False):
             raise RuntimeError("Previous delivery is unconfirmed. Check Creator Hub before a manual repair.")
     require(key and key.strip() == key and re.fullmatch(r"[!-~]+", key), "Missing or invalid ROBLOX_API_KEY")
     if record.get("profile") == "linked":
-        roblox.verify_private(key)
+        roblox.verify_delivery(key)
     identifier = ledger.create(record)
     if not ledger.current(revision):
         ledger.status(identifier, "failure", "Superseded before upload")

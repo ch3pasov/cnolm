@@ -106,9 +106,9 @@ class Publishing(unittest.TestCase):
         self.gh.current.return_value = True
         self.gh.previous.return_value = None
         self.gh.create.return_value = 91
-        private = patch.object(roblox, "verify_private")
-        self.private = private.start()
-        self.addCleanup(private.stop)
+        target = patch.object(roblox, "verify_delivery")
+        self.target = target.start()
+        self.addCleanup(target.stop)
         self.patch = patch.object(roblox, "request")
         self.request = self.patch.start()
         self.addCleanup(self.patch.stop)
@@ -133,11 +133,11 @@ class Publishing(unittest.TestCase):
         self.request.assert_not_called()
         self.gh.create.assert_not_called()
 
-    def test_linked_requires_private_target_before_starting_a_write(self):
-        self.private.side_effect = roblox.Rejected("visibility unknown")
+    def test_linked_requires_known_target_before_starting_a_write(self):
+        self.target.side_effect = roblox.Rejected("visibility unknown")
         with self.assertRaises(roblox.Rejected):
             deploy.deploy(self.gh, {**RECORD, "profile":"linked"}, BODY, "sample")
-        self.private.assert_called_once_with("sample")
+        self.target.assert_called_once_with("sample")
         self.request.assert_not_called()
         self.gh.create.assert_not_called()
 

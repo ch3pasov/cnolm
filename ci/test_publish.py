@@ -90,6 +90,23 @@ class Upload(unittest.TestCase):
         self.assertEqual(self.api.writes, 0)
 
     @patch("roblox.request")
+    def test_public_only_for_delivery_to_the_exact_owner_and_root(self, api):
+        public = dict(UNIVERSE_DATA, visibility="PUBLIC")
+        for api.return_value in (UNIVERSE_DATA, public):
+            roblox.verify_delivery("sample")
+        with self.assertRaises(ValidationError):
+            roblox.verify_private("sample")
+        for field, value in [("user", "users/4"), ("path", "universes/5"),
+                             ("visibility", None), ("visibility", "FRIENDS"),
+                             ("group", "groups/9"), ("rootPlace", "universes/1/places/1"),
+                             ("isArchived", True), ("archived", True)]:
+            api.return_value = dict(public, **{field: value})
+            with self.subTest(field=field), self.assertRaises(ValidationError):
+                roblox.verify_delivery("sample")
+        self.assertTrue(all(call.args[:3] == (roblox.HOST, "GET", roblox.UNIVERSE_PATH)
+                            for call in api.call_args_list))
+
+    @patch("roblox.request")
     def test_key_private_read_and_exact_multipart(self, api):
         item = self.rows[0]
         client = assets.KeyCloud("sample")

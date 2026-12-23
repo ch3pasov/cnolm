@@ -45,7 +45,7 @@ if linked then
 	assert(loader.ClassName=="Folder" and loader.Load.ClassName=="Script" and not loader.Load.Disabled)
 	structure[loader]=true
 	expected[loader.Load]="Server/Load.server.luau"
-	for _,name in {"Mount","Versions"} do
+	for _,name in {"Mount","TapeSign","Versions"} do
 		assert(loader[name].ClassName=="ModuleScript")
 		expected[loader[name]]="Server/"..name..".luau"
 	end

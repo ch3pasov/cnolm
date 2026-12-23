@@ -26,23 +26,39 @@ class Rejected(RuntimeError):
     """The service explicitly declined the operation."""
 
 
-def private_target(info):
-    # Never change audience settings as a side effect of publishing a version.
+def _target(info, *, linked_delivery=False):
+    # Audience changes are made separately in Creator Hub. Only code delivery
+    # for this exact owner and place may continue after that change.
     path = f"universes/{UNIVERSE}"
     require(isinstance(info, dict) and info.get("path") == path and
             info.get("rootPlace") == f"{path}/places/{PLACE}" and
             info.get("user") == f"users/{CREATOR}" and not info.get("group"),
             "Roblox did not confirm the CNOLM owner and root place")
+    require(not info.get("isArchived") and not info.get("archived"), "CNOLM is archived")
+    if linked_delivery and info.get("visibility") == "PUBLIC":
+        return
     require(info.get("visibility") == "PRIVATE", "CNOLM is not confirmed PRIVATE. Upload stopped.")
 
 
-def verify_private(key):
+def private_target(info):
+    _target(info)
+
+
+def _read_target(key):
     try:
-        private_target(request(HOST, "GET", UNIVERSE_PATH, {"x-api-key": key}))
+        return request(HOST, "GET", UNIVERSE_PATH, {"x-api-key": key})
     except RemoteError as exc:
         if exc.status in (401, 403):
             raise Rejected("Cannot read CNOLM privacy. Check universe:read for the CNOLM Actions key.") from None
         raise
+
+
+def verify_private(key):
+    private_target(_read_target(key))
+
+
+def verify_delivery(key):
+    _target(_read_target(key), linked_delivery=True)
 
 
 def request(host, method, path, headers, data=None):

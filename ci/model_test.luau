@@ -3,6 +3,19 @@ local serde=require("@lune/serde")
 local api=require("@lune/roblox")
 local Mount=require("../delivery/Mount")
 local Decode=require("../delivery/Decode")
+local typeset=require("../delivery/TapeSign")
+do
+	local sign=buffer.create(512*256*4)
+	assert(not pcall(typeset,buffer.create(512*256*4-1)))
+	typeset(sign)
+	local function light(x,y) return buffer.readu8(sign,4*(512*y+x)) end
+	-- One long cap and a descending stroke, with no second bar.
+	assert(light(123,115)>160 and light(179,105)>160 and light(125,149)>160)
+	assert(light(156,126)<5 and light(109,115)==0 and light(187,120)==0)
+	local once=buffer.tostring(sign)
+	typeset(sign)
+	assert(buffer.tostring(sign)==once, "Second pass must preserve the lettering")
+end
 local function hash(s) return serde.hash("sha256",s) end
 local function child(parent,kind,name)
 	local item=api.Instance.new(kind)

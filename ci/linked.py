@@ -87,7 +87,7 @@ def linked_files(paths, layout, entries, *, offline=False):
     if audio_registry.PATH[4:] in staged:
         audio_registry.install(staged, staged[audio_registry.PATH[4:]])
     staged["Race/Decode.luau"] = (ROOT / "delivery/Decode.luau").read_bytes()
-    for filename in ("Mount.luau", "Load.server.luau"):
+    for filename in ("Mount.luau", "TapeSign.luau", "Load.server.luau"):
         staged[server + filename] = (ROOT / "delivery" / filename).read_bytes()
     staged["Ride.client.luau"] = (ROOT / "delivery/Gate.luau").read_bytes() + b"\n" + staged["Ride.client.luau"]
     versions = ["return {"]
