@@ -252,11 +252,15 @@ function Bank:template(key)
 	local ok,why=pcall(function()
 		local data
 		local batch=os.clock()
+		local job=self.preload
 		for _,d in self.index[key].surfaces do
+			if job and job.cancelled then error("Cancelled room preload") end
 			local slot=address(self,key,d)
 			if not data and ((d.patch and self.paint) or not (slot and StaticMesh.get(slot))) then data=self.media:buffer(key) end
 			self:part(model,d,data)
-			if os.clock()-batch>.019 then task.wait() batch=os.clock() end
+			-- Leave time for the cards and rotating title until Play.
+			local budget=if job and not job.claimed then .004 else .019
+			if os.clock()-batch>budget then task.wait() batch=os.clock() end
 		end
 	end)
 	if not ok then

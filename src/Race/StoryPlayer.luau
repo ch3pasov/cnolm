@@ -38,16 +38,69 @@ function Player:command(name,slot)
 	elseif name=="Use" then self.pulses[slot]=true
 	elseif name=="Join" and s.count==1 and s.scene=="Lounge" then self.add=true end
 end
-function Player.new(parent,controls,settings,room,level,n,device,ids,saved,course,loungeSeed)
+local function create(parent,controls,settings,room,level,n,device,ids,saved)
 	local index=Http:JSONDecode(script.Parent.StoryData:WaitForChild("Index").Value)
 	local state=if room=="Finale" then require(script.Parent.Finale).new(index.catalog.ending,level,n,saved)
 		else Story.new(index,room,level,n,ids)
 	local self=setmetatable({parent=parent,controls=controls,settings=settings,state=state,device=device,save=saved,acc=0,pulses={}},Player)
 	self.control=function(name,i) self:command(name,i) end
+	return self
+end
+
+-- Build only the hidden picture. Do not register inputs, start audio, pick a
+-- random seed or advance the simulation until Play actually opens the bar.
+function Player.preload(parent,controls,settings)
+	local opts=table.clone(settings)
+	local job={options=opts,pending=true}
+	local function build()
+		local self=create(parent,controls,opts,"Lounge",0,1)
+		self.view=StoryView.new(parent,self.state,controls,opts,self.control,nil,not opts.full,nil,nil,job)
+		return self
+	end
+	task.defer(function()
+		if not job.cancelled then
+			-- A low memory device can retry with the menu textures freed.
+			-- Never commit a simplified scene during speculative loading.
+			local ok,object=pcall(build)
+			if ok then
+				if job.cancelled then object:destroy() else job.object=object end
+			end
+		end
+		job.pending=false
+	end)
+	return job
+end
+function Player.cancel(job)
+	if not job then return end
+	job.cancelled=true
+	if job.object then job.object:destroy() job.object=nil end
+end
+local function take(job,parent,controls,settings,level,device)
+	if job.options.full~=settings.full or job.options.vhs~=settings.vhs then return end
+	job.claimed=true
+	local deadline=os.clock()+12
+	while job.pending and not job.cancelled and os.clock()<deadline do task.wait() end
+	local self=job.object
+	if not self or self.parent~=parent or self.controls~=controls then return end
+	job.object=nil
+	self.device,self.settings,self.state.level=device,settings,level
+	self.view.hud.hints=settings.hints
+	return self
+end
+function Player.new(parent,controls,settings,room,level,n,device,ids,saved,course,loungeSeed,job)
+	local self
+	if job then
+		if room=="Lounge" and n==1 and not (ids or saved or course) then
+			self=take(job,parent,controls,settings,level,device)
+		end
+		if not self then Player.cancel(job) end
+	end
+	self=self or create(parent,controls,settings,room,level,n,device,ids,saved)
+	local state=self.state
 	if course then state.shared=true
 	elseif room=="Station" then Local.prepare(nil,true)
 	elseif room=="Lounge" or room=="Finale" then Local.release() end
-	self.view=prepare(parent,state,controls,settings,self.control,saved)
+	self.view=self.view or prepare(parent,state,controls,settings,self.control,saved)
 	if room=="Lounge" then
 		local ok,bar=pcall(require(script.Parent.Bar).new,state,self.view.bank,loungeSeed)
 		if not ok then self.view:destroy() error(bar) end

@@ -259,3 +259,78 @@ assert(#recorded.fx.layers==0 and not recorded.current and not recorded.previous
 recorded:destroy()
 assert(not heartbeat.callback and #output:GetChildren()==0)
 print("Audio recordings cover intro reuse, late readiness, retry, two riders, 4 pickups and missing clip")
+
+-- Play must consume at most one prepared view. No audio, Bar.new (which
+-- consumes the random seed), controls or time advance while it is hidden.
+local function testLounge()
+	local queue={}
+	local live,built,starts,rooms,seeds=0,0,0,0,0
+	local function resume()
+		assert(#queue==1)
+		table.remove(queue,1)()
+	end
+	local opts={vhs=true,full=true,hints=true}
+	local screen={AbsoluteSize=rb.Vector2.new(1280,720)}
+	local handle={model={},fingers={},start=function() starts+=1 end,room=function()end,showTouch=function()end}
+	local content={
+		StoryData={WaitForChild=function() return {Value="{}"} end},
+		Story={step=1/60,new=function(_,scene,level,n) return {level=level,scene=scene,count=n,time=0} end},
+		LocalMeshes={release=function()end},
+		Bar={new=function(_,_,seed) assert(seed==51) seeds+=1 return {} end},
+		Audio={room=function() rooms+=1 end,story=function()end},
+		StoryView={},Station={},
+	}
+	local function view(parent,st,_,cfg,_,_,light,_,_,job)
+		built+=1
+		if job and job.simulateLimit then error("Low memory") end
+		live+=1
+		return {hud={hints=cfg.hints},bank={},light=light,number=built,
+			step=function()end,root={Visible=false,AbsoluteSize=parent.AbsoluteSize},set=screen,
+			destroy=function() live-=1 end}
+	end
+	content.StoryView.new=view
+	local player=exec("src/Race/StoryPlayer.luau",{
+		Enum=rb.Enum,script={Parent=content},require=function(o) return o end,
+		game={GetService=function()return {JSONDecode=function()return {}end}end},
+		task={defer=function(cb)table.insert(queue,cb)end,wait=resume},
+	})
+	local function stage() return player.preload(screen,handle,opts) end
+	local function play(job,n)
+		local room=player.new(screen,handle,opts,"Lounge",1,n or 1,2,nil,nil,nil,51,job)
+		assert(live==1 and room.view.root.Visible and room.state.level==1)
+		assert(room.device==2 and room.state.time==0 and room.view.hud.hints==opts.hints)
+		assert(not job.object and starts==rooms and rooms==seeds)
+		local no=room.view.number
+		room:destroy()
+		assert(live==0)
+		return no
+	end
+	local warm=stage()
+	resume()
+	assert(warm.object and not warm.object.view.root.Visible and starts+rooms+seeds==0)
+	opts.hints=false
+	assert(play(warm)==1 and built==1 and starts==1)
+	assert(play(stage())==2 and built==2) -- Play arrived during preparation
+	local low=stage()
+	low.simulateLimit=true
+	resume()
+	assert(not low.object and play(low)==4) -- fresh attempt after releasing the menu
+	local old=stage()
+	resume()
+	opts.vhs=false
+	assert(play(old)==6) -- different render settings
+	local split=stage()
+	resume()
+	assert(play(split,2)==8)
+	local closed=stage()
+	player.cancel(closed)
+	resume()
+	assert(built==8 and live==0)
+	local ready=stage()
+	resume()
+	player.cancel(ready)
+	player.cancel(ready)
+	assert(live==0 and #queue==0 and starts==5)
+	print("Lounge preload covers early Play, cancellation, hints, VHS changes, split screen and retry")
+end
+testLounge()

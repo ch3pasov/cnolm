@@ -108,9 +108,22 @@ local function setPhase(name)
 	gui:SetAttribute("Players",party)
 end
 
+-- One invisible, single-use lounge per visit to the menu. Leave the
+-- small-device budget and the live race pool alone.
+local lounge
+local function prepareLounge()
+	if not lounge and title.settings.full and not race:GetAttribute("Compact") then
+		lounge=StoryPlayer.preload(gui,controls,title.settings)
+	end
+end
+local function discardLounge()
+	StoryPlayer.cancel(lounge)
+	lounge=nil
+end
 local function home()
 	if busy then return end
 	busy=true
+	local fromTrack=road~=nil
 	controls:stop()
 	closeRoom()
 	campaign=nil
@@ -123,6 +136,12 @@ local function home()
 	curtain.Visible=false
 	film:set(false)
 	title:show()
+	if not title.art and lounge then
+		-- Menu art takes priority over a speculative allocation.
+		discardLounge()
+		title:hide()
+		title:show()
+	elseif title.art and not fromTrack then prepareLounge() end
 	setPhase("Title")
 	busy=false
 end
@@ -134,6 +153,9 @@ local function configure(settings,action)
 		end)
 		settings.full=detail:reset(if ok then level else nil) and not race:GetAttribute("Compact")
 	elseif action=="full" then detail:choose() end
+	if lounge and (settings.full~=lounge.options.full or settings.vhs~=lounge.options.vhs) then
+		discardLounge()
+	end
 	Audio.configure(settings,action)
 end
 local function build(level,n)
@@ -181,6 +203,7 @@ end
 local function loadStage(level,n,device,saved,entry)
 	if busy then return end
 	busy=true
+	discardLounge()
 	local continueKeys=entry and entry.slots and controls.active and controls.model.count==n
 	if not continueKeys then controls:stop() end
 	closeRoom()
@@ -255,7 +278,9 @@ local function openRoom(scene,level,n,device,ids,saved,charge)
 	end
 	film:set(title.settings.vhs and (course~=nil or scene=="Lounge"))
 	local loungeSeed=if scene=="Lounge" then Random.new():NextInteger(1,2147483646) else nil
-	local ok,obj=pcall(StoryPlayer.new,gui,controls,title.settings,scene,level,n,device,ids,saved,course,loungeSeed)
+	local job=lounge
+	lounge=nil
+	local ok,obj=pcall(StoryPlayer.new,gui,controls,title.settings,scene,level,n,device,ids,saved,course,loungeSeed,job)
 	if not ok then
 		busy=false
 		warn("CNOLM | Scene unavailable",scene,obj)
@@ -272,6 +297,7 @@ local function openRoom(scene,level,n,device,ids,saved,charge)
 	reveal(if splitBar or (course and n==2) then 4 elseif scene=="Intro" and not front.view.basic then 2 else 3)
 	detail:restart()
 	setPhase(scene)
+	if scene=="Intro" and not front.view.basic then prepareLounge() end
 	busy=false
 end
 local function selectRun(level,n,device)
@@ -430,6 +456,7 @@ do
 		-- A stalled optional preview must never block a complete game.
 		local deadline=os.clock()+15
 		while state=="preparing" or state=="playing" do
+			if state=="playing" then prepareLounge() end
 			Run.PreRender:Wait()
 			state=release:GetAttribute("ClientOpening")
 			if state=="preparing" and os.clock()>=deadline then

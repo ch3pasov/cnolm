@@ -44,7 +44,7 @@ function View:add(i,st,save)
 	self.units[i]=unit
 	self.hud:lane(i,if self.bank.bar then self.root else pane,if save then save[i] else nil)
 end
-function View:create(parent,st,controls,settings,action,saved,staticRoom)
+function View:create(parent,st,controls,settings,action,saved,staticRoom,job)
 	local root=rect(parent,0,0,1,1,black)
 	root.Visible=false
 	root.Name=st.scene
@@ -52,6 +52,7 @@ function View:create(parent,st,controls,settings,action,saved,staticRoom)
 	self.root=root
 	self.set=plate(root,"Film")
 	self.bank=Bank.new(self.light,self.basic,st.shared)
+	self.bank.preload=job
 	self.staticRoom=staticRoom
 	self.bank.level=if st.shared then st.level else 1
 	self.bank.bar=st.scene=="Lounge" and not script.Parent:GetAttribute("Compact")
@@ -71,14 +72,15 @@ function View:create(parent,st,controls,settings,action,saved,staticRoom)
 	self.lens=Lens.new(st.meta,st.scene=="Station")
 	if st.shared then root.BackgroundTransparency=1 end
 	for i=1,st.count do self:add(i,st,saved) end
+	self.bank.preload=nil
 	if self.basic and st.scene=="Station" then
 		self.name=Display.label(self.set,st.meta.levels[st.level+1],.18,.09,.64,.07,rgb(255,218,95))
 		self.name.ZIndex=4
 	end
 end
-function View.new(parent,st,controls,settings,action,saved,light,basic,staticRoom)
+function View.new(parent,st,controls,settings,action,saved,light,basic,staticRoom,job)
 	local self=setmetatable({units={},light=light,basic=basic},View)
-	local ok,msg=pcall(self.create,self,parent,st,controls,settings,action,saved,staticRoom)
+	local ok,msg=pcall(self.create,self,parent,st,controls,settings,action,saved,staticRoom,job)
 	if not ok then self:destroy() error(msg) end
 	return self
 end
