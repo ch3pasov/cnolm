@@ -18,7 +18,7 @@ rb.implementMethod("Instance","GetPropertyChangedSignal",function(_,key)
 	assert(key=="AbsoluteSize")
 	return resized
 end)
-local function boot(fail)
+local function boot(fail,preview)
 	local gui=rb.Instance.new("PlayerGui")
 	local store=rb.Instance.new("Folder")
 	local removed,ticks=false,0
@@ -41,9 +41,24 @@ local function boot(fail)
 	marker.Name="CNOLMRelease"
 	local scene=rb.Instance.new("ScreenGui")
 	scene.Name="CNOLM"
+	local calls=0
+	local firstPack=rb.Instance.new("Folder")
+	firstPack.Name="CNOLMOpening"
+	firstPack:SetAttribute("ReadyCount",2)
+	local entry=rb.Instance.new("ModuleScript")
+	entry.Name="FirstPlay"
+	entry.Parent=firstPack
+	env.require=function(module)
+		assert(module==entry)
+		return function(root,release)
+			assert(root==gui and release==marker and release:GetAttribute("ClientOpening")=="preparing")
+			calls+=1
+			return preview=="early"
+		end
+	end
 	local fill
 	local last=0
-	env.task={wait=function(dt)
+	env.task={spawn=function(fn) fn() end,wait=function(dt)
 		ticks+=1
 		assert(ticks<=6 and removed and gui.CNOLMBoot)
 		if not fill then
@@ -58,8 +73,12 @@ local function boot(fail)
 			marker.Parent=store
 			marker:SetAttribute("Pages",10)
 			marker:SetAttribute("Verified",3)
+			if preview then firstPack.Parent=store end
 		elseif ticks==2 then
+			assert(calls==0,"Incomplete pack started")
 			if fail then marker:SetAttribute("ContentFailed",true) return end
+			if preview=="fast" then marker:SetAttribute("ClientReady",true) end
+			rb.Instance.new("Folder").Parent=firstPack
 			marker:SetAttribute("Verified",10)
 			local tree=rb.Instance.new("Folder")
 			tree.Name="Race"
@@ -67,18 +86,29 @@ local function boot(fail)
 			tree.Parent=store
 			rb.Instance.new("Folder").Parent=tree
 		elseif ticks==3 then
+			assert(calls==(if preview=="early" or preview=="fallback" then 1 else 0))
+			marker:SetAttribute("ClientReady",true)
 			if fail then scene.Name="LoadFailure" end
 			scene:SetAttribute("Phase","Loading")
 			scene.Parent=gui
-		elseif ticks==4 then scene:SetAttribute("Phase","Intro") end
+		elseif ticks==4 then
+			if preview=="early" then
+				assert(marker:GetAttribute("ClientOpening")=="done" and not gui.CNOLMBoot.Enabled)
+				scene:SetAttribute("Phase","Title")
+			else
+				if preview=="fallback" then assert(marker:GetAttribute("ClientOpening")=="normal") end
+				scene:SetAttribute("Phase","Intro")
+			end
+		end
 	end}
 	exec("delivery/Boot.client.luau",env)
 	assert(not gui:FindFirstChild("CNOLMBoot") and not resized.callback)
-	assert(if fail then ticks==3 and last<1 else ticks==5 and last==1)
+	assert(if fail then ticks==3 and last<1 elseif preview=="early" then ticks==4 else ticks==5 and last==1)
 end
 boot(false)
 boot(true)
-print("Boot covers the sky through replication, intro and load failure")
+for _,preview in {"fast","early","fallback"} do boot(false,preview) end
+print("Boot covers replication, early intro, warm join, fallback and load failure")
 
 local heartbeat=signal()
 local samples=buffer.create(10)

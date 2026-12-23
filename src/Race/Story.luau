@@ -23,12 +23,13 @@ local function snap(p)
 	p.prevPos,p.prevRot,p.prevWeight,p.prevWalk=p.pos,p.rot,p.weight,p.walk
 end
 
+local Clock=if game then require(script.Parent.IntroClock) else require("./IntroClock")
 local Story={}
 Story.__index=Story
 Story.step=dt
 -- Loader/mainData, LoadManager. Three five-second cards followed by
 -- the last card's one-second End coroutine. Input is locked per card.
-Story.intro=16
+Story.intro=Clock.seconds
 Story.launchTime=33*dt
 Story.boardTime=.49
 local function emit(self,name,index)
@@ -53,8 +54,7 @@ function Story.new(index,scene,level,count,ids)
 		occupied={},panes={},vases={},cues={},done=false,joined=0,clear=0,count=count,
 		chair=index.Lounge.stools,decor={},bulbs=0,walkForward=V(1,0,0)},Story)
 	if scene=="Intro" then
-		self.card,self.cardStart=1,0
-		emit(self,"intro")
+		Clock.begin(self)
 		return self
 	end
 	local station=scene=="Station"
@@ -367,30 +367,13 @@ function Story:move(p,u)
 	if p.pos.Y<(if self.scene=="Station" then -10 else -15) then self:reset(p) end
 end
 
-function Story:advanceCard()
-	if self.scene=="Intro" and self.card<=3 and self.frames-self.cardStart>=60 then
-		self.menuPress=true
-	end
-end
+Story.advanceCard=Clock.advance
 function Story:tick(inputs)
 	if self.done then return end
 	self.frames+=1
 	self.time=self.frames*dt
 	if self.bar then self.bar:tick(inputs) return end
-	if self.scene=="Intro" then
-		local age=self.frames-self.cardStart
-		if self.card==4 then
-			if age>=60 then self.done="Title" end
-		elseif self.menuPress or age>=300 then
-			self.cleared=self.menuPress and age<300
-			self.menuPress=nil
-			self.card+=1
-			self.cardStart=self.frames
-			if self.card==2 then emit(self,"snake")
-			elseif self.card==3 then emit(self,"arcane") end
-		end
-		return
-	end
+	if self.scene=="Intro" then Clock.tick(self) return end
 	local station=self.scene=="Station"
 	for i,p in self.actors do
 		local u=inputs[i]

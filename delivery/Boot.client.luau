@@ -94,25 +94,54 @@ end
 local start=os.clock()
 local displayed=0
 local replicated=0
+local function canShow()
+	-- Do not advance the title cards behind a mobile pre-roll.
+	local ok,loading=pcall(function() return player.Presence==Enum.PlayerPresence.Loading end)
+	return not ok or not loading
+end
+local function tryOpening(marker)
+	if marker:GetAttribute("ClientReady") or marker:GetAttribute("ClientOpening") then return end
+	local firstPack=store:FindFirstChild("CNOLMOpening")
+	local count=firstPack and firstPack:GetAttribute("ReadyCount")
+	if not count or #firstPack:GetDescendants()<count or not canShow() then return end
+	-- This latch and ClientReady are local to this player. Reserve the
+	-- opening before any yielding mesh, audio or module creation.
+	marker:SetAttribute("ClientOpening","preparing")
+	task.spawn(function()
+		local ok,played=pcall(function() return require(firstPack.FirstPlay)(gui,marker) end)
+		if not ok then warn("CNOLM will use the normal intro",played) end
+		if marker:GetAttribute("ClientOpening")~="normal" then
+			marker:SetAttribute("ClientOpening",if ok and played then "done" else "normal")
+		end
+	end)
+end
 while boot.Parent do
 	local marker=store:FindFirstChild("CNOLMRelease")
 	local race=store:FindFirstChild("Race")
 	local gameGui=gui:FindFirstChild("CNOLM")
 	local phase=gameGui and gameGui:GetAttribute("Phase")
+	-- The real client's curtain now covers the sky. Do not flash the
+	-- loading card between the last white frame and the title.
+	local state=marker and marker:GetAttribute("ClientOpening")
+	if gameGui and marker and marker:GetAttribute("ClientReady") and (state=="playing" or state=="done") then
+		boot.Enabled=false
+	end
 	if phase and phase~="Loading" then
 		bar.Size=scale(1,1)
 		shine.Visible=false
-		task.wait(.10)
+		if not marker or marker:GetAttribute("ClientOpening")~="done" then task.wait(.10) end
 		break
 	end
 	if gui:FindFirstChild("LoadFailure") then break end
 	local t=os.clock()-start
 	if (marker and marker:GetAttribute("ContentFailed")) or t>240 then
+		boot.Enabled=true
 		status.Text="Could not load. Please rejoin."
 		shine.Visible=false
 	else
 		local target=.025
 		if marker then
+			if not gameGui then tryOpening(marker) end
 			local total=marker:GetAttribute("Pages") or 1
 			target=.06+.32*(marker:GetAttribute("Verified") or 0)/math.max(1,total)
 		end

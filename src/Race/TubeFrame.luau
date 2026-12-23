@@ -5,6 +5,19 @@ local Frame={}
 Frame.__index=Frame
 local S=UDim2.fromScale
 
+-- These shots use a plain ViewportFrame instead of the racing SurfaceGui.
+-- Keep the moving scan field above the whole frame and trim its edges last.
+function Frame.story(parent,bank,ui)
+	local art=require(script.Parent.TapeArt)
+	local function fetch(loader)
+		local ok,content=pcall(loader,bank)
+		if ok then return content end
+	end
+	local frame=Frame.tracking(parent,fetch(art.tracking),1,ui,8)
+	frame:mask(parent,fetch(art.matte),ui,9)
+	return frame
+end
+
 function Frame.tracking(parent,texture,transparency,ui,z)
 	local self=setmetatable({},Frame)
 	if not texture then return self end

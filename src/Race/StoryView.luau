@@ -5,10 +5,11 @@ local Phone=require(script.Parent.ProfilePhone)
 local HUD=require(script.Parent.StoryHUD)
 local Bank=require(script.Parent.StoryBank)
 local Layout=require(script.Parent.TouchLayout)
+local Cards=require(script.Parent.IntroCards)
 local View={}
 View.__index=View
 local ui,rect=Display.ui,Display.rect
-local S,O,V=UDim2.fromScale,UDim2.fromOffset,Vector2.new
+local S=UDim2.fromScale
 local rgb=Color3.fromRGB
 local white,black=Color3.new(1,1,1),Color3.new()
 local function plate(parent,name)
@@ -16,82 +17,6 @@ local function plate(parent,name)
 	box.ClipsDescendants=true
 	box.Name=name
 	return box
-end
-local function logo(self,key)
-	local bank=self.bank
-	if bank.basic then
-		local text=if key=="miragecat" then "mirage cat" else "SNAKEOIL"
-		local face=Display.label(self.set,text,.5,.5,.35,.24,rgb(36,17,56))
-		face.AnchorPoint=V(.5,.5)
-		face.ZIndex,face.TextStrokeTransparency=2,1
-		local caption=if key=="miragecat" then "P H Y S I C   S Y S T E M" else "E  N  G  I  N  E"
-		local subtitle=Display.label(face,caption,0,.88,1,.21,face.TextColor3,Enum.Font.RobotoMono)
-		subtitle.TextStrokeTransparency=1
-		face:GetPropertyChangedSignal("TextTransparency"):Connect(function() subtitle.TextTransparency=face.TextTransparency end)
-		if key=="snakeoil" then face.Rotation=-7 end
-		return face
-	end
-	return ui("ImageLabel",self.set,{Name=key,ImageContent=Content.fromObject(bank:image(key)),
-		BackgroundTransparency=1,AnchorPoint=V(.5,.5),Position=S(.5,.5),ZIndex=2,ScaleType=Enum.ScaleType.Fit})
-end
-function View:intro()
-	local bg=rect(self.set,0,0,1,1,white)
-	Scene.gradient(bg,{rgb(189,253,244),rgb(224,254,253),rgb(254,251,255)})
-	self.cat=logo(self,"miragecat")
-	self.snake=logo(self,"snakeoil")
-	self.opacity=if self.bank.basic then "TextTransparency" else "ImageTransparency"
-	self.iris=rect(self.set,0,0,1,1,white,1)
-	self.iris.ZIndex=3
-	if self.bank.basic then
-		local face=rect(self.set,0,0,1,1,rgb(238,226,239))
-		face.ZIndex=2
-		Display.label(face,"ARCANE  KIDS",.105,.34,.79,.21,rgb(255,202,80)).Rotation=-3
-		Display.label(face,"T O K Y O    B R A N C H",.43,.565,.45,.057,rgb(69,37,98),Enum.Font.RobotoMono).Rotation=-3
-		self.logo=face
-		return
-	end
-	local v,cam=Scene.window(self.set,"Arcane",16,2)
-	v.BackgroundTransparency=0
-	v.BackgroundColor3=rgb(224,219,226)
-	v.Ambient=rgb(248,239,245)
-	v.LightColor=rgb(139,142,150)
-	v.LightDirection=Vector3.new(-.52,-.11,.74).Unit
-	cam.CFrame=CFrame.new(unpack(self.bank.index.Arcane.camera))
-	local model=self.bank:clone("Arcane",v)
-	self.logo=v
-	self.pyramid=model.pyramid
-	self.pivot=self.pyramid.CFrame
-end
-local function ease(t) return 1-(1-math.clamp(t,0,1))^3 end
-local function elastic(t)
-	if t<=0 or t>=1 then return math.clamp(t,0,1) end
-	local u=t*2-1
-	local v=math.sin((u-.1125)*(2*math.pi)/.45)
-	if u<0 then return -.5*2^(10*u)*v end
-	return 1+.5*2^(-10*u)*v
-end
-function View:roll(st,acc)
-	local age=math.max(0,(st.frames-st.cardStart-1)/60+acc)
-	local t=5*(st.card-1)+age
-	local w,h=self.set.AbsoluteSize.X,self.set.AbsoluteSize.Y
-	local base=math.min(w,h*1.62)
-	self.cat.Visible=t<7 and not (st.card==2 and st.cleared)
-	self.snake.Visible=t>=5 and t<11 and not (st.card==3 and st.cleared)
-	self.logo.Visible=t>=11
-	if t<=7 then
-		self.cat.Size=O(base*.30,h*(if self.bank.basic then .095 else .22))
-		self.cat[self.opacity]=math.clamp(1-ease(t*.25)+ease((t-5)*.5),0,1)
-	end
-	if self.snake.Visible then
-		self.snake.Size=O(base*.47,h*(if self.bank.basic then .16 else .43))
-		self.snake.Position=S(.5,1.31-.81*elastic(t-5))
-		self.snake[self.opacity]=1-ease((t-5)*.5)
-	end
-	if self.logo.Visible and self.pyramid then
-		self.logo.CurrentCamera.FieldOfView=math.clamp(math.deg(2*math.atan(math.tan(math.rad(8))*1.62/math.max(.5,w/math.max(h,1)))),12,56)
-		self.pyramid.CFrame=self.pivot*CFrame.Angles(0,math.rad(12)*(t-10),0)
-	end
-	self.iris.BackgroundTransparency=if t<11 then 1-ease(t-10) elseif t<12 then ease(t-11) else 1-ease(t-15)
 end
 local function crop(box,x,y,w,h,dim,intro)
 	local width,height=w*dim.X,h*dim.Y
@@ -130,13 +55,10 @@ function View:create(parent,st,controls,settings,action,saved,staticRoom)
 	self.staticRoom=staticRoom
 	self.bank.level=if st.shared then st.level else 1
 	self.bank.bar=st.scene=="Lounge" and not script.Parent:GetAttribute("Compact")
-	if self.bank.bar and settings.vhs and not self.basic then
+	if (self.bank.bar or st.scene=="Intro") and settings.vhs and not self.basic then
 		self.signal=self.bank.index.Lounge.lighting.signal
 		self.bank.signal=self.signal
-		local Tube=require(script.Parent.TubeFrame)
-		local Art=require(script.Parent.TapeArt)
-		self.tube=Tube.tracking(self.set,Art.tracking(self.bank),1,ui,8)
-		self.tube:mask(self.set,Art.matte(self.bank),ui,9)
+		self.tube=require(script.Parent.TubeFrame).story(self.set,self.bank,ui)
 	end
 	-- The shared room has white placeholders for the metal and panels.
 	-- A slow previous race can reduce actor detail, but the room still
@@ -145,7 +67,7 @@ function View:create(parent,st,controls,settings,action,saved,staticRoom)
 		self.bank.paint=require(script.Parent.StationLight).new(self.bank,st.level)
 	end
 	self.hud=HUD.new(root,st,controls.model,action,settings.hints,self.light,self.bank)
-	if st.scene=="Intro" then self:intro() return end
+	if st.scene=="Intro" then Cards.create(self) return end
 	self.lens=Lens.new(st.meta,st.scene=="Station")
 	if st.shared then root.BackgroundTransparency=1 end
 	for i=1,st.count do self:add(i,st,saved) end
@@ -177,8 +99,8 @@ function View:step(st,acc,dt,touch,pad)
 	local resized=self:resize(st,dim,touch)
 	self.hud:layout(touch,pad)
 	local t=math.max(0,st.time-1/60+acc)
-	if st.scene=="Intro" then self:roll(st,acc) return end
 	if self.tube then self.tube:draw(true,dim,self.signal.fisheyeBend,self.signal.bleedAmount,t) end
+	if st.scene=="Intro" then Cards.draw(self,st,acc) return end
 	local alpha=math.clamp(acc*60,0,1)
 	local size=if st.scene=="Station" then self.set.AbsoluteSize else self.units[1].pane.AbsoluteSize
 	local aspect=size.X/math.max(1,size.Y)

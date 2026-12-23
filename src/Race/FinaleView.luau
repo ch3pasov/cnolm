@@ -116,6 +116,10 @@ function View:create(parent,state,action)
 	self.stage.LightColor=rgb(132,120,111)
 	self.stage.LightDirection=V(-.12,-.43,-.9).Unit
 	self.bank=Bank.new(self.light,self.basic)
+	if self.vhs and not self.basic then
+		self.signal=self.bank.index.Lounge.lighting.signal
+		self.tube=require(script.Parent.TubeFrame).story(frame,self.bank,ui)
+	end
 	if self.basic then simple(self,state.meta) else scenery(self,state.meta) end
 	self.dust={}
 	if not self.light then
@@ -130,9 +134,9 @@ function View:create(parent,state,action)
 	for i=1,state.count do slot(self,i) end
 	button(self,action)
 end
-function View.new(parent,state,action,light,model)
+function View.new(parent,state,action,light,model,vhs)
 	for _,basic in {false,true} do
-		local self=setmetatable({light=light or basic,basic=basic,pose={},path={},model=model},View)
+		local self=setmetatable({light=light or basic,basic=basic,pose={},path={},model=model,vhs=vhs},View)
 		local ok,msg=pcall(self.create,self,parent,state,action)
 		if ok then return self end
 		self:destroy()
@@ -284,6 +288,9 @@ function View:step(st,acc,dt,touch,pad)
 		self.film.Size=S(.996,1-gap*2)
 	end
 	local t,fov=st:sample(acc)
+	if self.tube then
+		self.tube:draw(true,size,self.signal.fisheyeBend,self.signal.bleedAmount,st.time+acc)
+	end
 	local id=st.cut
 	if self.cut~=id then
 		if self.cut and self.cut<5 then

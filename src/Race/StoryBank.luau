@@ -3,8 +3,6 @@
 local Assets=game:GetService("AssetService")
 local Media=require(script.Parent.Media)
 local Clip=require(script.Parent.StoryClip)
-local Sign=require(script.Parent.StationSign)
-local Board=require(script.Parent.StationBoard)
 local Bank={}
 Bank.__index=Bank
 local C,V,V2=CFrame.new,Vector3.new,Vector2.new
@@ -23,9 +21,11 @@ end
 -- The cache contains no texture or Instance references. The editable
 -- builder may be released before the road is constructed.
 local StaticMesh=require(script.Parent.StaticMesh)
-local Costume=require(script.Parent.Costume)
 local Motion=require(script.Parent.HandsetMotion)
 local function buildPart(mesh,d,raw,slot,surface,level)
+	local Sign=surface and surface.inscription and require(script.Parent.StationSign)
+	local Board=surface and surface.panel and require(script.Parent.StationBoard)
+	local Costume=surface and surface.patch and require(script.Parent.Costume)
 	local n=d.nv
 	local o=d.at
 	local np=o+6*n
@@ -47,6 +47,8 @@ local function buildPart(mesh,d,raw,slot,surface,level)
 	local s=d.step
 	local coord,short,byte=buffer.readi16,buffer.readu16,buffer.readu8
 	local palette={}
+	local lettering=d.tag=="axk_text" and require(script.Parent.IntroStage)
+	local center=if lettering then V(unpack(d.center)) else nil
 	local basic=mesh:AddColor(white,1)
 	local flat=mesh:AddUV(V2())
 	for i=1,n do
@@ -81,6 +83,11 @@ local function buildPart(mesh,d,raw,slot,surface,level)
 			local opacity=d.windOpacity[i]
 			if not palette[opacity] then palette[opacity]=mesh:AddColor(white,opacity/255) end
 			colors[i]=palette[opacity]
+		elseif lettering then
+			colors[i]=mesh:AddColor(lettering.ink(point+center,normal),1)
+		elseif d.tag=="pyramid" then
+			-- The four faces turn independently into the light.
+			colors[i]=mesh:AddColor(white,1)
 		elseif d.tint then colors[i]=basic
 		else
 			local r,g,b=byte(raw,col),byte(raw,col+1),byte(raw,col+2)
@@ -193,6 +200,7 @@ function Bank:part(container,d,bytes)
 		if not ok then error(content) end
 		if fixed then
 			table.insert(self.sources,fixed)
+			if d.tag=="pyramid" then self.pyramidMesh=fixed end
 			if surface and not surface.patch and not surface.inscription and not surface.panel then self.paint:bind(fixed,surface) end
 		end
 	end
@@ -215,7 +223,7 @@ function Bank:part(container,d,bytes)
 		part.Color=rgb(53,108,151)
 	elseif surface and surface.patch then
 		part.Color=white
-		part.TextureContent=Content.fromObject(Costume.bind(self.paint,self.media,surface))
+		part.TextureContent=Content.fromObject(require(script.Parent.Costume).bind(self.paint,self.media,surface))
 	elseif d.texture then
 		local name=d.texture
 		if self.station and (d.tag=="Paving" or d.tag=="Stairs") then name=d.tag..self.level end
@@ -289,6 +297,7 @@ function Bank:destroy()
 	table.clear(self.sources)
 	table.clear(self.clips)
 	self.paint=nil
+	self.pyramidMesh=nil
 end
 
 local Rig={}
@@ -321,7 +330,7 @@ function Bank:rig(key,parent)
 		for i,d in self.index[key].surfaces do
 			if not d.patch then continue end
 			local surface=paint:surface(d,key,self.media:buffer(key))
-			parts[i].TextureContent=Content.fromObject(Costume.bind(paint,self.media,surface))
+			parts[i].TextureContent=Content.fromObject(require(script.Parent.Costume).bind(paint,self.media,surface))
 		end
 	end
 	local clothing=paint and paint.clothes[key]

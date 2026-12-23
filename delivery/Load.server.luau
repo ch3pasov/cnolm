@@ -19,6 +19,37 @@ local function hash(value)
 	return table.concat(pieces)
 end
 
+-- Only trusted code from this place and a handful of already verified
+-- values can enter the opening. The full Race tree is still atomic.
+local priority={Effects=1,StoryAtoM=2,StoryNtoZ=3}
+local function opening()
+	local root=Instance.new("Folder")
+	root.Name="CNOLMOpening"
+	local function copy(from,to,name,kind)
+		local item=assert(from:FindFirstChild(name),"Missing opening item "..name)
+		assert(item.ClassName==kind and #item:GetChildren()==0,"Invalid opening item "..name)
+		item:Clone().Parent=to
+	end
+	for _,name in {"FirstPlay","IntroCards","IntroClock","IntroStage","InputModel","Widget",
+		"Media","StaticMesh","StoryBank","StoryClip","HandsetMotion",
+		"TubeFrame","Tape","TapeArt","SignalTexture","VideoSignal",
+		"AudioIds","Arrangement","EffectScore","Music","Recordings","Score","SoundMix"} do
+		copy(race,root,name,"ModuleScript")
+	end
+	copy(race,root,"TapeField","StringValue")
+	for directory,names in {
+		StoryData={"Index","miragecat_1","snakeoil_1","Arcane_1","Stage_1","tex1_1","Ride_matte_1","Ride_tracking_1"},
+		Notation={"Index","sfxintro_1","sfxarcane_1"},
+	} do
+		local group=Instance.new("Folder")
+		group.Name=directory
+		group.Parent=root
+		for _,name in names do copy(race[directory],group,name,"StringValue") end
+	end
+	root:SetAttribute("ReadyCount",#root:GetDescendants())
+	root.Parent=Replicated
+end
+
 local function load(spec)
 	assert((spec.asset~=nil)~=(spec.version~=nil),"Expected one content reference")
 	local fetch=if spec.asset then Insert.LoadAsset else Insert.LoadAssetVersion
@@ -39,14 +70,30 @@ local function prepare()
 	local total,done=0,0
 	for _,entry in sources do total+=entry.count end
 	marker:SetAttribute("Pages",total)
-	-- Overlap two network requests at most. Mount and the cursor updates
-	-- never yield. Only the complete, verified tree may leave ServerStorage.
+	-- Issue the three opening requests first. A slow or invalid optional
+	-- preview cannot bypass the checks on the full package.
+	local queue,remaining={},3
+	for _,entry in sources do
+		local rank=priority[entry.name]
+		if rank then queue[rank]=entry end
+	end
+	for _,entry in sources do
+		if not priority[entry.name] then table.insert(queue,entry) end
+	end
+	assert(#queue==#sources,"Missing opening bank")
 	local cursor,finished,failed=1,0,nil
 	local function consume()
-		while not failed and cursor<=#sources do
-			local entry=sources[cursor]
+		while not failed and cursor<=#queue do
+			local entry=queue[cursor]
 			cursor+=1
 			load(entry)
+			if priority[entry.name] and not failed then
+				remaining-=1
+				if remaining==0 then
+					local ok,why=pcall(opening)
+					if not ok then warn("CNOLM opening deferred",why) end
+				end
+			end
 			done+=entry.count
 			marker:SetAttribute("Verified",done)
 		end
@@ -67,5 +114,7 @@ end
 local ok,err=pcall(prepare)
 if not ok then
 	marker:SetAttribute("ContentFailed",true)
+	local preview=Replicated:FindFirstChild("CNOLMOpening")
+	if preview then preview:Destroy() end
 	warn("CNOLM could not load its pinned content",err)
 end

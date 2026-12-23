@@ -419,7 +419,27 @@ local function observeDetail(dt,begin)
 		print("CNOLM | reduced detail after sustained slow frames")
 	end
 end
-openRoom("Intro",0,1)
+-- The linked build may already be showing the same intro while these
+-- modules load. Hand off only after all banks and all cards are finished.
+do
+	local release=RS:FindFirstChild("CNOLMRelease")
+	local state
+	if release then
+		release:SetAttribute("ClientReady",true)
+		state=release:GetAttribute("ClientOpening")
+		-- A stalled optional preview must never block a complete game.
+		local deadline=os.clock()+15
+		while state=="preparing" or state=="playing" do
+			Run.PreRender:Wait()
+			state=release:GetAttribute("ClientOpening")
+			if state=="preparing" and os.clock()>=deadline then
+				release:SetAttribute("ClientOpening","normal")
+				state="normal"
+			end
+		end
+	end
+	if state=="done" then home() else openRoom("Intro",0,1) end
+end
 Run.PreRender:Connect(function(dt)
 	if workspace.CurrentCamera then workspace.CurrentCamera.CameraType=Enum.CameraType.Scriptable end
 	if busy then return end

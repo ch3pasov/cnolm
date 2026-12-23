@@ -221,6 +221,10 @@
 !/src/Race/SteelMap.luau
 !/src/Race/SteelView.luau
 !/src/Race/Story.luau
+!/src/Race/IntroStage.luau
+!/src/Race/IntroCards.luau
+!/src/Race/IntroClock.luau
+!/src/Race/FirstPlay.luau
 !/src/Race/StoryBank.luau
 !/src/Race/StoryCamera.luau
 !/src/Race/StoryClip.luau

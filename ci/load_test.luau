@@ -40,6 +40,29 @@ local function run(scenario)
             if i%2==0 then spec.version=nil spec.asset=i+100 else spec.version=i end
         end
     end
+    local byName={}
+    for _,row in rows do byName[row.name]=row end
+    local order={byName.Effects,byName.StoryAtoM,byName.StoryNtoZ}
+    for _,row in rows do
+        if not table.find(order,row) then table.insert(order,row) end
+    end
+    local function preview()
+        local p=assert(storage:FindFirstChild("CNOLMOpening"),"No opening before tracks")
+        local bytes,items=0,0
+        assert(p:GetAttribute("ReadyCount")==#p:GetDescendants() and p.FirstPlay and not p:FindFirstChild("RaceData"))
+        for _,o in p:GetDescendants() do
+            if o.ClassName=="StringValue" then
+                local key=(if o.Parent==p then "" else o.Parent.Name.."/")..o.Name..".txt"
+                assert(serde.hash("sha256",o.Value)==files[key][2],"Wrong opening asset "..key)
+                items+=1
+                bytes+=#o.Value
+            else
+                assert(o.ClassName=="Folder" or o.ClassName=="ModuleScript")
+            end
+        end
+        assert(items==12 and bytes<350000,"Opening is too large")
+        return bytes
+    end
     local attempts,waits={},{}
     local nextBank,other=1,nil
     local function runOther()
@@ -50,13 +73,18 @@ local function run(scenario)
     local insert={}
     local function resolve(kind,id)
         local i
-        for j,row in rows do if row[kind]==id then i=j break end end
+        for j,row in order do if row[kind]==id then i=j break end end
         assert(id and i,"Wrong InsertService call")
         if not attempts[i] then
             assert(i==nextBank,"Skipped a bank")
             nextBank+=1
         end
         assert(not storage:FindFirstChild("Race"),"Premature replication")
+        if i<=3 or scenario=="retry" then
+            assert(not storage:FindFirstChild("CNOLMOpening"),"Opening appeared before validation")
+        elseif i==4 then
+            print("Opening verified before roads",preview(),"bytes")
+        end
         attempts[i]=(attempts[i] or 0)+1
         if i==1 and scenario=="retry" then
             -- Complete the other queue while the first fetch is pending.
@@ -67,8 +95,8 @@ local function run(scenario)
         if i==2 and (scenario=="missing" or (scenario=="retry" and attempts[i]==1)) then
             error("Temporary failure")
         end
-        local model=rb.deserializeModel(fs.readFile("models/"..rows[i].name..".rbxm"))[1]
-        if i==2 and scenario=="corrupt" then
+        local model=rb.deserializeModel(fs.readFile("models/"..order[i].name..".rbxm"))[1]
+        if (i==2 and scenario=="corrupt") or (i==4 and scenario=="late") then
             model:GetChildren()[1].Value="changed"
         end
         -- InsertService wraps the imported model in a detached container.
@@ -111,7 +139,8 @@ local function run(scenario)
     local pages=0
     for _,spec in rows do pages+=spec.count end
     assert(marker:GetAttribute("Pages")==pages)
-    assert(marker:GetAttribute("Verified")== (if scenario=="retry" then pages else rows[1].count))
+    local expected=if scenario=="retry" then pages elseif scenario=="late" then order[1].count+order[2].count+order[3].count else order[1].count
+    assert(marker:GetAttribute("Verified")==expected)
     local race=storage:FindFirstChild("Race")
     local ride=place:GetService("StarterPlayer").StarterPlayerScripts.Ride
     assert(ride.Source:sub(1,#gate)==gate)
@@ -119,17 +148,19 @@ local function run(scenario)
         return call(ride,ride.Source:sub(1,#gate).."\nreturn true")
     end
     if scenario~="retry" then
-        assert(marker:GetAttribute("ContentFailed") and not race and not attempts[3])
+        assert(marker:GetAttribute("ContentFailed") and not race and not storage:FindFirstChild("CNOLMOpening"))
+        assert(not attempts[if scenario=="late" then 5 else 3])
         assert(not ready() and gui:FindFirstChild("LoadFailure"))
         if scenario=="missing" then
             assert(attempts[2]==3 and #waits==2 and waits[1]==1 and waits[2]==2)
         else
             assert(attempts[2]==1 and #waits==0)
         end
-        print(scenario,"blocked before replication, client showed failure")
+        print(scenario,"blocked before race replication, client showed failure")
         return
     end
     assert(race and not marker:GetAttribute("ContentFailed") and nextBank==#rows+1)
+    preview()
     assert(attempts[2]==2 and #waits==1 and waits[1]==1)
     assert(race:GetAttribute("ReadyCount")==#race:GetDescendants())
     -- The client must wait for the very last descendant, including a page
@@ -167,4 +198,5 @@ end
 
 run("missing")
 run("corrupt")
+run("late")
 run("retry")

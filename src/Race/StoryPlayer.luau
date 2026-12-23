@@ -11,7 +11,7 @@ Player.__index=Player
 local function prepare(root,state,controls,settings,callback,save)
 	local lite=not settings.full
 	if state.scene=="Finale" then
-		return require(script.Parent.FinaleView).new(root,state,callback,lite,controls.model)
+		return require(script.Parent.FinaleView).new(root,state,callback,lite,controls.model,settings.vhs)
 	end
 	local ok,view=pcall(StoryView.new,root,state,controls,settings,callback,save,lite)
 	if not ok and (not lite or state.shared or state.scene=="Lounge") then
