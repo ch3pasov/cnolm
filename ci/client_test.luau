@@ -334,3 +334,57 @@ local function testLounge()
 	print("Lounge preload covers early Play, cancellation, hints, VHS changes, split screen and retry")
 end
 testLounge()
+
+local function testStage()
+	local env={
+		game={GetService=function() return {} end},script={Parent={Media={}}},
+		require=function(m) return m end,Vector3=rb.Vector3,CFrame=rb.CFrame,Color3=rb.Color3,
+	}
+	local stage=exec("src/Race/IntroStage.luau",env)
+	local v,u=rb.Vector3.new,rb.Vector2.new
+	-- A scaled triangle from the middle of the stage and one distant
+	-- triangle. Use a non-trivial affine UV map to catch seams.
+	local function uv(p) return u(25-(p.X+p.Z)/32,-24+(p.X-p.Z)/32) end
+	local mesh={vertices={},uv={},faces={},colors={}}
+	local function add(t,x) table.insert(t,x) return #t end
+	function mesh:AddNormal() return 1 end
+	function mesh:AddColor(c) return add(self.colors,c) end
+	function mesh:AddVertex(p) return add(self.vertices,p) end
+	function mesh:AddUV(p) return add(self.uv,p) end
+	function mesh:AddTriangle(a,b,c) return add(self.faces,{a,b,c}) end
+	function mesh:GetPosition(i) return self.vertices[i] end
+	function mesh:GetUV(i) return self.uv[i] end
+	function mesh:GetFaces() return {1,2} end
+	function mesh:GetFaceVertices(i) return {unpack(self.faces[i])} end
+	function mesh:GetFaceUVs(i) return self.faces[i].uv end
+	function mesh:SetFaceUVs(i,t) self.faces[i].uv=t end
+	function mesh:SetFaceNormals(i,t) assert(#t==3) end
+	function mesh:SetFaceColors(i,t) self.faces[i].colors=t end
+	function mesh:RemoveFace(i) self.faces[i]=false end
+	for _,p in {v(-80,0,80),v(80,0,80),v(0,0,0),v(0,0,160)} do
+		mesh:AddVertex(p)
+		mesh:AddUV(uv(p))
+	end
+	mesh:SetFaceUVs(mesh:AddTriangle(1,2,3),{1,2,3})
+	mesh:SetFaceUVs(mesh:AddTriangle(1,4,2),{1,4,2})
+	stage.lightFloor(mesh)
+	assert(not mesh.faces[1] and mesh.faces[2] and #mesh.faces>2,"Only split the near face")
+	local peak,base,area=0,1,0
+	for _,face in mesh.faces do
+		if not face then continue end
+		local a,b,c=mesh.vertices[face[1]],mesh.vertices[face[2]],mesh.vertices[face[3]]
+		local cross=(b-a):Cross(c-a)
+		assert(cross.Y>0,"Inverted or degenerate floor triangle")
+		area+=cross.Y/2
+		for j=1,3 do
+			local p=mesh.vertices[face[j]]
+			assert((mesh.uv[face.uv[j]]-uv(p)).Magnitude<.0001,"Texture seam")
+			local g=mesh.colors[face.colors[j]].G
+			if (p-v(.8574,0,3.4638)).Magnitude<2 then peak=math.max(peak,g) end
+			if p.Magnitude>80 then base=math.min(base,g) end
+		end
+	end
+	assert(math.abs(area-12800)<.05 and peak>base+.085,"Floor coverage or lamp falloff")
+	print("Title lighting preserves winding, area and continuous UVs under the lamp")
+end
+testStage()

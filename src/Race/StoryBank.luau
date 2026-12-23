@@ -142,6 +142,7 @@ local function buildPart(mesh,d,raw,slot,surface,level)
 		mesh:SetFaceColors(f,{colors[a],colors[b],colors[c]})
 		tri+=6
 	end
+	if d.texture=="Stage" and d.tag=="Ground" then require(script.Parent.IntroStage).lightFloor(mesh) end
 	mesh:RemoveUnused()
 	if slot then
 		local content=StaticMesh.save(slot,mesh)
