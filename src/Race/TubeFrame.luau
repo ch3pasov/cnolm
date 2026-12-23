@@ -18,6 +18,17 @@ function Frame.story(parent,bank,ui,finale)
 	return frame
 end
 
+-- On impact, Tape moves the picture by up to 10.48 output pixels.
+-- Both output modes use Sibling ordering. Keep the aperture between
+-- the moving picture and the lives counter (including its two echoes).
+function Frame.ride(display,tracking,matte,transparency,ui)
+	local frame=Frame.tracking(display.scene,tracking,transparency,ui)
+	frame.lane=display.root
+	display.scene.ZIndex=-1
+	frame:mask(display.root,matte,ui,0)
+	return frame
+end
+
 function Frame.tracking(parent,texture,transparency,ui,z,finale)
 	local self=setmetatable({},Frame)
 	if not texture then return self end
@@ -69,21 +80,22 @@ function Frame:set(enabled)
 end
 -- The tube belongs to the combined frame. For a horizontal split,
 -- show each lane its crop of the same matte and leave the seam straight.
-function Frame:draw(enabled,size,bend,bleed,clock,lane)
+function Frame:draw(enabled,size,bend,bleed,clock)
+	local lane=self.lane
 	if enabled and lane and (lane.Size.X.Scale~=self.span or lane.Position.X.Scale~=self.origin) then
 		local span=math.max(.001,lane.Size.X.Scale)
 		local origin=lane.Position.X.Scale
 		self.span,self.origin=span,origin
-		local pos,extent=S(-origin/span,0),S(1/span,1)
-		if self.matte then self.matte.Position,self.matte.Size=pos,extent end
-		if self.tape then self.tape.Position,self.tape.Size=pos,extent end
+		local x,width=-origin/span,1/span
+		if self.matte then self.matte.Position,self.matte.Size=S(x,Tape.top),S(width,Tape.height) end
+		if self.tape then self.tape.Position,self.tape.Size=S(x,0),S(width,1) end
 	end
 	if self.matte then
 		self.matte.Visible=enabled
 		if enabled and (bend~=self.curve or self.tubeSize~=size or self.bleed~=bleed) then
 			self.curve,self.tubeSize,self.bleed=bend,size,bleed
 			local x,y=Tape.corner(bend)
-			local h=UDim2.new(1,0,y/.9,1)
+			local h=UDim2.new(1,0,y/Tape.height,1)
 			local v=UDim2.new(x,1,1,0)
 			self.edges[1].Size,self.edges[2].Size=h,h
 			self.edges[3].Size,self.edges[4].Size=v,v

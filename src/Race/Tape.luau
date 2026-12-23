@@ -3,6 +3,8 @@
 local Signal=if script then require(script.Parent.VideoSignal) else require("./VideoSignal")
 local Tape={}
 Tape.__index=Tape
+Tape.top=.05
+Tape.height=1-2*Tape.top
 
 local function span(t,d,a,b,da,db)
 	local u=math.clamp(t/d,0,1)
@@ -120,8 +122,8 @@ function Tape:clear()
 	self.live=false
 	self.ghost.Visible=false
 	self.rim.Visible=false
-	self.d.scene.Position=UDim2.fromScale(0,.05)
-	self.d.scene.Size=UDim2.fromScale(1,.9)
+	self.d.scene.Position=UDim2.fromScale(0,Tape.top)
+	self.d.scene.Size=UDim2.fromScale(1,Tape.height)
 	self.ghost:ClearAllChildren()
 	if self.hud:IsA("ViewportFrame") then
 		self.hud.Position=UDim2.fromScale(.5,1)
@@ -238,7 +240,7 @@ function Tape:draw(sim,p)
 	local left=d.root.Position.X.Scale<=.001
 	local offset,chroma=Tape.delay(amount)
 	local base=offset/width
-	d.scene.Position=UDim2.fromScale(if left then base else 0,.05)
+	d.scene.Position=UDim2.fromScale(if left then base else 0,Tape.top)
 	self.live=true
 	self.rim.Visible=left and power>.01
 	self.rim.Size=UDim2.fromScale((22*amount-offset)/width,1)

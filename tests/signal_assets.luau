@@ -82,6 +82,47 @@ end
 assert(alloc==3 and live.field.ImageContent==refs.TapeField[3])
 print("Signal textures: 4 exact masks,",bytes,"RGBA bytes, cached across restarts")
 
+-- Tomb Drive, impact. The picture moves inside the tube for half a
+-- second. The aperture stays fixed, including across a change of lane.
+local S=rb.UDim2.fromScale
+local lane={ClipsDescendants=true}
+local picture={Parent=lane,ZIndex=1}
+local screen=tube.ride({root=lane,scene=picture},art.tracking(),art.matte(),1,ui)
+local function near(a,b) assert(math.abs(a-b)<1e-5, tostring(a).." ~= "..tostring(b)) end
+assert(screen.matte.Parent==lane)
+assert(picture.ZIndex<screen.matte.ZIndex and screen.matte.ZIndex<1,"Keep the entire lives counter in front of the aperture")
+assert(screen.tape.Parent==picture)
+local trials=0
+for _,layout in {{0,1},{0,.499},{.501,.499},{.704,.296},{0,1}} do
+	local left,span=unpack(layout)
+	lane.Position,lane.Size=S(left,0),S(span,1)
+	for step=0,31 do
+		local t=step/60
+		local bleed,bend=folder.Tape.sample(t)
+		picture.Position=S(if left==0 then folder.Tape.delay(bleed)/710 else 0,.05)
+		screen:draw(true,rb.Vector2.new(710*span,400),bend,bleed,t)
+		local m=screen.matte
+		near(left+span*m.Position.X.Scale,0)
+		near(span*m.Size.X.Scale,1)
+		near(m.Position.Y.Scale,.05)
+		near(m.Position.Y.Scale+m.Size.Y.Scale,.95)
+		near(screen.tape.Position.Y.Scale,0)
+		near(screen.tape.Size.Y.Scale,1)
+		trials+=1
+	end
+	screen:draw(false,rb.Vector2.new(710*span,400),.2,0,1)
+	assert(not screen.matte.Visible and not screen.tape.Visible)
+end
+assert(live.matte.Parent==view and live.matte.Size==S(1,1),"Story matte must cover the whole frame")
+for _,available in {{},{mask=art.matte()},{field=art.tracking()}} do
+	local fallback=tube.ride({root=lane,scene=picture},available.field,available.mask,1,ui)
+	fallback:draw(true,rb.Vector2.new(710,400),.2,0,1)
+	assert((fallback.matte~=nil)==(available.mask~=nil) and (fallback.tape~=nil)==(available.field~=nil))
+	fallback:set(false)
+	assert(not (fallback.matte and fallback.matte.Visible) and not (fallback.tape and fallback.tape.Visible))
+end
+print("Tube aperture anchored through impact, split and return to solo",trials)
+
 -- Roblox links a Decal and an Image for each upload. Verify the exact Image
 -- IDs observed in Creator Hub even if someone later edits both ID columns.
 local requested={}

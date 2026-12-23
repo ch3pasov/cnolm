@@ -260,7 +260,8 @@ function Fx.new(display,sky,mist)
 	self.triangles,self.visibleSparks=triangles,0
 	local Art=require(script.Parent.TapeArt)
 	local tracking=Local.image("Ride_tracking") or Art.restricted("Ride_tracking")
-	self.tube=Tube.tracking(display.scene,tracking,if display.road.level>=5 then .996 else .981,new)
+	local matte=Local.image("Ride_matte") or Art.restricted("Ride_matte")
+	self.tube=Tube.ride(display,tracking,matte,if display.road.level>=5 then .996 else .981,new)
 	self.signal=Tape.new(display,hud.root)
 	self.flash=box(display.scene,0,0,1,1,white)
 	self.flash.BackgroundTransparency=1
@@ -270,7 +271,6 @@ function Fx.new(display,sky,mist)
 	local point=NumberSequenceKeypoint.new
 	new("UIGradient",self.flash,{Rotation=90,Transparency=NumberSequence.new({
 		point(0,.30),point(.15,.27),point(.4,.06),point(.65,.05),point(1,.04)})})
-	self.tube:mask(display.scene,Local.image("Ride_matte") or Art.restricted("Ride_matte"),new)
 	return self
 end
 function Fx:set(active)
@@ -282,8 +282,8 @@ function Fx:set(active)
 	if d.back and active then d.back.Parent.ImageColor3=rgb(247,253,255) end
 	self.tube:set(active and (not d.road.options or d.road.options.vhs))
 	self.signal:clear()
-	d.scene.Position=if active then S(0,.05) else S(0,0)
-	d.scene.Size=if active then S(1,.9) else S(1,1)
+	d.scene.Position=if active then S(0,Tape.top) else S(0,0)
+	d.scene.Size=if active then S(1,Tape.height) else S(1,1)
 	self.hud.root.Visible=active and d.road.level~=0
 	self.flash.Visible=active
 	self.sky.Parent.Visible=active
@@ -533,7 +533,7 @@ function Fx:draw(sim,p,instant,dt,input)
 		slab.Position=S(Tape.delay(bleed)/math.max(320,size.X),0)
 		slab.ImageTransparency=math.min(.53,.65*exposure+.014*bleed)
 	end
-	self.tube:draw(enabled,size,bend,bleed,SceneTime.level(sim)+(sim.renderRemainder or 0),d.root)
+	self.tube:draw(enabled,size,bend,bleed,SceneTime.level(sim)+(sim.renderRemainder or 0))
 	if not hud.draw and (hud.lastLives~=p.lives or hud.lastPoints~=p.points) then
 		hud.lastLives,hud.lastPoints=p.lives,p.points
 		-- TombStone counts the spare lives, excluding the current run.
