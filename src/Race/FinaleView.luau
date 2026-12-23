@@ -118,7 +118,7 @@ function View:create(parent,state,action)
 	self.bank=Bank.new(self.light,self.basic)
 	if self.vhs and not self.basic then
 		self.signal=self.bank.index.Lounge.lighting.signal
-		self.tube=require(script.Parent.TubeFrame).story(frame,self.bank,ui)
+		self.tube=require(script.Parent.TubeFrame).story(frame,self.bank,ui,true)
 	end
 	if self.basic then simple(self,state.meta) else scenery(self,state.meta) end
 	self.dust={}
@@ -142,6 +142,37 @@ function View.new(parent,state,action,light,model,vhs)
 		self:destroy()
 		if basic then error(msg) end
 		warn("CNOLM | Simplifying the final scene",msg)
+	end
+end
+
+-- Falling has the pink key light baked into its two vertex palettes.
+-- A second pass of the courtroom lighting turned the ribs dark purple.
+-- Balance only this shot, then restore the same mesh before the heart.
+local function fallLight(self,enter)
+	if self.basic then return end
+	if enter then
+		self.ambient,self.keyLight=self.stage.Ambient,self.stage.LightColor
+		self.stage.Ambient=white
+		self.stage.LightColor=rgb(255,249,240)
+		self.original={}
+		for _,part in self.rig.model:GetChildren() do
+			if not part:IsA("MeshPart") then continue end
+			local mesh=part.MeshContent.Object
+			if not mesh or self.original[mesh] then continue end
+			local saved={}
+			self.original[mesh]=saved
+			for _,key in mesh:GetColors() do
+				local c=mesh:GetColor(key)
+				saved[key]=c
+				mesh:SetColor(key,Color3.new(unit(c.R*1.2),unit(c.G*(.93+1.55*c.G)),unit(c.B*.69+.32)))
+			end
+		end
+	elseif self.original then
+		for mesh,saved in self.original do
+			for key,c in saved do mesh:SetColor(key,c) end
+		end
+		self.original=nil
+		self.stage.Ambient,self.stage.LightColor=self.ambient,self.keyLight
 	end
 end
 
@@ -288,11 +319,9 @@ function View:step(st,acc,dt,touch,pad)
 		self.film.Size=S(.996,1-gap*2)
 	end
 	local t,fov=st:sample(acc)
-	if self.tube then
-		self.tube:draw(true,size,self.signal.fisheyeBend,self.signal.bleedAmount,st.time+acc)
-	end
 	local id=st.cut
 	if self.cut~=id then
+		if id==1 or self.cut==1 then fallLight(self,id==1) end
 		if self.cut and self.cut<5 then
 			-- A finished shot will not be revisited. Release its raw pose
 			-- buffer and the decoded CFrames before sampling the next one.
@@ -311,6 +340,9 @@ function View:step(st,acc,dt,touch,pad)
 			self.stage.LightColor=rgb(95,91,95)
 			self.sky.Enabled=false
 		end
+	end
+	if self.tube then
+		self.tube:draw(true,size,self.signal.fisheyeBend,self.signal.bleedAmount,st.time+acc)
 	end
 	self.camera.FieldOfView=fov
 	if id<5 then pose(self,st,t) else tally(self,st,t,acc) end

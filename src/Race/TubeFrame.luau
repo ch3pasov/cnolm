@@ -7,18 +7,18 @@ local S=UDim2.fromScale
 
 -- These shots use a plain ViewportFrame instead of the racing SurfaceGui.
 -- Keep the moving scan field above the whole frame and trim its edges last.
-function Frame.story(parent,bank,ui)
+function Frame.story(parent,bank,ui,finale)
 	local art=require(script.Parent.TapeArt)
 	local function fetch(loader)
 		local ok,content=pcall(loader,bank)
 		if ok then return content end
 	end
-	local frame=Frame.tracking(parent,fetch(art.tracking),1,ui,8)
+	local frame=Frame.tracking(parent,fetch(art.tracking),1,ui,8,finale)
 	frame:mask(parent,fetch(art.matte),ui,9)
 	return frame
 end
 
-function Frame.tracking(parent,texture,transparency,ui,z)
+function Frame.tracking(parent,texture,transparency,ui,z,finale)
 	local self=setmetatable({},Frame)
 	if not texture then return self end
 	local surface=ui("Frame",parent,{Name="Tape",Visible=false,BackgroundColor3=Color3.fromRGB(255,176,251),
@@ -38,9 +38,17 @@ function Frame.tracking(parent,texture,transparency,ui,z)
 		end
 	end
 	self.lines,self.bands,self.visibleLines={},{},0
-	for i=1,12 do
+	-- On the bright end shot alpha compositing almost erases the additive
+	-- tape highlights. Retain just the three strongest rows and size the
+	-- noise relative to the picture, independent of the device resolution.
+	self.lineGain=if finale then 5 else 1
+	for i=1,(if finale then 3 else 12) do
 		self.lines[i]=ui("ImageLabel",surface,{ImageContent=texture,BackgroundTransparency=1,ZIndex=z or 1,
 			Visible=false,Size=UDim2.new(1,0,0,2),ScaleType=Enum.ScaleType.Tile,TileSize=UDim2.fromOffset(256,2)})
+		if finale then
+			self.lines[i].TileSize=S(128/440,1)
+			self.lines[i].ResampleMode=Enum.ResamplerMode.Pixelated
+		end
 	end
 	return self
 end
@@ -125,7 +133,7 @@ function Frame:draw(enabled,size,bend,bleed,clock,lane)
 				local line,band=self.lines[i],self.bands[i]
 				line.Visible=true
 				line.Size=UDim2.new(1,0,1/216,0)
-				line.ImageTransparency=1-band[2]
+				line.ImageTransparency=math.max(0,1-band[2]*self.lineGain)
 				line.Position=S(0,band[1])
 			end
 			for i=n+1,self.visibleLines do self.lines[i].Visible=false end
