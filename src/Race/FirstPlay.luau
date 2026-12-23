@@ -25,7 +25,7 @@ local function play(self,gui,marker)
 		Size=S(.996,.988),Position=S(.002,.006)})
 	Cards.create(self)
 	local signal=self.bank.index.Lounge.lighting.signal
-	local tube=Tube.story(self.set,self.bank,ui)
+	local tube=Tube.story(self.set,self.bank,ui,"intro")
 	local keys=Input.new()
 	local touch=ui("TextButton",black,{Text="",Size=S(1,1),BackgroundTransparency=1,AutoButtonColor=false,
 		Selectable=false,ZIndex=10,Visible=UIS.PreferredInput==Enum.PreferredInput.Touch})
@@ -52,10 +52,10 @@ local function play(self,gui,marker)
 	screen.Parent=gui
 	local acc=0
 	local function draw()
-		local dim=self.set.AbsoluteSize
+		local dim=black.AbsoluteSize
 		if dim.X>1 and dim.Y>1 then
 			Cards.draw(self,st,acc)
-			tube:draw(true,dim,signal.fisheyeBend,signal.bleedAmount,math.max(0,(st.frames-1)*step+acc))
+			tube:draw(true,dim,signal.fisheyeBend,signal.bleedAmount,math.max(0,(st.frames-1)*step+acc),st.card)
 		end
 		touch.Visible=UIS.PreferredInput==Enum.PreferredInput.Touch
 		local now=os.clock()

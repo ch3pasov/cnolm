@@ -59,7 +59,7 @@ function View:create(parent,st,controls,settings,action,saved,staticRoom,job)
 	if (self.bank.bar or st.scene=="Intro") and settings.vhs and not self.basic then
 		self.signal=self.bank.index.Lounge.lighting.signal
 		self.bank.signal=self.signal
-		self.tube=require(script.Parent.TubeFrame).story(self.set,self.bank,ui)
+		self.tube=require(script.Parent.TubeFrame).story(self.set,self.bank,ui,if st.scene=="Intro" then "intro" else "bar")
 	end
 	-- The shared room has white placeholders for the metal and panels.
 	-- A slow previous race can reduce actor detail, but the room still
@@ -101,7 +101,7 @@ function View:step(st,acc,dt,touch,pad)
 	local resized=self:resize(st,dim,touch)
 	self.hud:layout(touch,pad)
 	local t=math.max(0,st.time-1/60+acc)
-	if self.tube then self.tube:draw(true,dim,self.signal.fisheyeBend,self.signal.bleedAmount,t) end
+	if self.tube then self.tube:draw(true,dim,self.signal.fisheyeBend,self.signal.bleedAmount,t,st.card) end
 	if st.scene=="Intro" then Cards.draw(self,st,acc) return end
 	local alpha=math.clamp(acc*60,0,1)
 	local size=if st.scene=="Station" then self.set.AbsoluteSize else self.units[1].pane.AbsoluteSize

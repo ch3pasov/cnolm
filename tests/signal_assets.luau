@@ -85,6 +85,46 @@ print("Signal textures: 4 exact masks,",bytes,"RGBA bytes, cached across restart
 -- Tomb Drive, impact. The picture moves inside the tube for half a
 -- second. The aperture stays fixed, including across a change of lane.
 local S=rb.UDim2.fromScale
+do
+	-- Wine, 1024x640, second Arcane angle. The six bright dotted rows
+	-- cross the sky, lettering and floor. Match within a picture sample.
+	local dim=rb.Vector2.new(1024,640)
+	local opening=tube.story({Position=S(.002,.006),Size=S(.996,.988)},nil,ui,"intro")
+	local front=tube.title({},ui)
+	local ending=tube.story({Position=S(.002,.017),Size=S(.996,.966)},nil,ui,"finale")
+	local t=849/60
+	for _,frame in {opening,front,ending} do
+		frame:draw(true,dim,.2,1,t,3)
+		assert(frame.tape.Visible and frame.visibleLines>0 and frame.visibleLines<=12)
+	end
+	local bright={42,161,204,324,486,606}
+	local seen=0
+	for i=1,opening.visibleLines do
+		local band,line=opening.bands[i],opening.lines[i]
+		assert(front.bands[i].seed==band.seed and front.bands[i].top==band.top)
+		assert(line.Visible and not line.ImageRectSize and line.TileSize.X.Offset==341)
+		if band.gain>.035 then
+			local y=640*(.006+.988*(line.Position.Y.Scale+line.Size.Y.Scale*.5))
+			seen+=1
+			assert(math.abs(y-bright[seen])<2,"Opening dropout in the wrong row")
+			assert(line.ImageTransparency<front.lines[i].ImageTransparency)
+		end
+	end
+	assert(seen==#bright)
+	for i=1,ending.visibleLines do
+		local band=ending.bands[i]
+		assert(band.top<=200 and math.abs(200*band[1]-band.bottom)<1e-5)
+		assert(ending.lines[i].TileSize.X.Offset==410)
+	end
+	for _,frame in {opening,front,ending} do
+		frame:draw(false,dim,.2,1,t)
+		assert(not frame.tape.Visible)
+		frame:draw(true,dim,.2,1,14)
+		assert(frame.visibleLines==0)
+		for _,line in frame.lines do assert(not line.Visible) end
+	end
+	print("Tracking verified across the opening, menu, quiet frames and 200-line ending")
+end
 local lane={ClipsDescendants=true}
 local picture={Parent=lane,ZIndex=1}
 local screen=tube.ride({root=lane,scene=picture},art.tracking(),art.matte(),1,ui)
@@ -168,3 +208,36 @@ for _=1,3 do
 end
 assert(#requested==4 and failures==4 and next(bank.media.images)==nil,"Keep URI content out of Media cleanup")
 print("Four restricted image references, local fallback isolation and low-memory cache passed")
+
+-- Mounted bar, stations and roads share a single strip atlas. Test
+-- resizing while frozen, and the widest permitted crop, on one pool.
+do
+	local width,height,allocated
+	local scope=table.clone(env)
+	scope.script={Parent={VideoSignal=require("../src/Race/VideoSignal"),Media={image=function(w,h,raw)
+		assert(not allocated and buffer.len(raw)==w*h*4)
+		width,height,allocated=w,h,true
+		return raw
+	end}}}
+	scope.Instance={new=function(class) return {ClassName=class} end}
+	local fields=luau.load(fs.readFile("src/Race/SignalField.luau"),{environment=scope})()
+	local screen={}
+	local field=assert(fields.new(screen))
+	for _,size in {{640,400},{711,400},{1800,400},{225,400}} do
+		screen.CanvasSize=rb.Vector2.new(unpack(size))
+		field:draw(849/60,640,1.1)
+		assert(field.count>0 and field.count<=#field.pool)
+		for k=1,field.count do
+			local line=field.pool[k]
+			local offset,rect=line.ImageRectOffset,line.ImageRectSize
+			assert(line.Visible and line.ImageTransparency>=0 and line.ImageTransparency<1)
+			assert(offset.X>=0 and offset.X+rect.X<=width and offset.Y>=0 and offset.Y+rect.Y<=height)
+			assert(rect.X==math.min(width,math.round((size[1]+2)*240/size[2])) and rect.Y==1)
+		end
+	end
+	field:draw(14,640,.5)
+	assert(field.count>0)
+	field:draw(14,640,1.1)
+	for k=field.count+1,#field.pool do assert(not field.pool[k].Visible) end
+	print("Shared tape field, bounded atlas, impact and resize passed")
+end

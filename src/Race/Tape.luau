@@ -35,30 +35,14 @@ function Tape.corner(bend)
 	local u,v=Signal.bend(1,.95,bend)
 	return u-1,v-.95
 end
--- postVHSPro_First, lineNoise pass. Use a small fixed pool for the
--- brightest scan rows. The noise within a row lives in Ride_tracking.
-function Tape.scan(clock,height,rows,limit)
-	local p=clock*5
-	local period=math.abs(math.sin(p))
-	if period<=.95 then return 0 end
-	local frac=clock%1
-	local n=0
-	for row=12,228 do
-		local v=(row-frac)/240
-		local gain=Signal.tracking(clock,height*v)
-		if gain>=.002 then
-			local i=n+1
-			if i>limit then
-				i=1
-				for j=2,limit do if rows[j][2]<rows[i][2] then i=j end end
-				if gain<rows[i][2] then continue end
-			else
-				n=i
-			end
-			local band=rows[i] or {}
-			band[1],band[2]=(.95-v)/.9,gain
-			rows[i]=band
-		end
+-- Same sampling direction, grid and travelling holds as the race camera.
+-- Normalise to the full monitor. The caller clips to its own aperture.
+function Tape.scan(clock,height,rows,limit,finale)
+	local lines=if finale then 200 else Signal.lines
+	local n=Signal.bands(clock,height,nil,rows,limit,nil,lines)
+	for i=1,n do
+		local band=rows[i]
+		band[1],band[2],band[3]=band.bottom/lines,band.gain,(band.top-band.bottom)/lines
 	end
 	return n
 end

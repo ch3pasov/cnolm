@@ -7,7 +7,10 @@ local Media=require(script.Parent.Media)
 local Field={}
 Field.__index=Field
 local V,S=Vector2.new,UDim2.fromScale
-local width,variants,steps=256,4,16
+-- A 16:9 picture covers 427 noise samples. A full, offsettable strip
+-- also covers ultrawide phones. A tile with a sub-rectangle stretches
+-- its first 256 samples across the viewport on the Studio renderer.
+local width,variants,steps=768,4,16
 local image
 local function atlas()
 	if image then return image end
@@ -50,28 +53,28 @@ function Field.new(parent)
 		line.BackgroundTransparency=1
 		line.ImageContent=content
 		line.ResampleMode=Enum.ResamplerMode.Pixelated
-		line.ImageRectSize=V(width,1)
-		line.ScaleType=Enum.ScaleType.Tile
-		line.TileSize=UDim2.fromOffset(427,24)
 		line.Visible=false
 		line.Parent=frame
 		pool[i]=line
 	end
-	return setmetatable({pool=pool,rows={},count=0,holds={},held=0},Field)
+	return setmetatable({screen=parent,pool=pool,rows={},count=0,holds={},held=0},Field)
 end
 function Field:draw(clock,height,threshold)
-	if clock==self.clock and self.threshold==threshold and self.height==height then return end
-	self.clock,self.threshold,self.height=clock,threshold,height
+	local size=self.screen.CanvasSize
+	if clock==self.clock and self.threshold==threshold and self.height==height and self.size==size then return end
+	self.clock,self.threshold,self.height,self.size=clock,threshold,height,size
+	local samples=math.clamp(math.round(Signal.noiseLines*(size.X+2)/math.max(1,size.Y)),1,width)
 	local count,held=Signal.bands(clock,height,threshold,self.rows,#self.pool,self.holds)
 	self.held=held
 	local tick=math.floor(clock*60)
 	for i=1,count do
 		local line,row=self.pool[i],self.rows[i]
 		local seed=row.seed+tick
-		line.ImageRectOffset=V(0,row.sample*variants+seed%variants)
-		line.ImageTransparency=1-row.gain
-		line.Position=UDim2.new(0,-(seed*101)%417-418+row.shift,row.bottom/Signal.lines,0)
-		line.Size=UDim2.new(1,420,(row.top-row.bottom)/Signal.lines,0)
+		line.ImageRectSize=V(samples,1)
+		line.ImageRectOffset=V((seed*101)%(width+1-samples),row.sample*variants+seed%variants)
+		line.ImageTransparency=1-row.gain*(if row.sample==steps then 1.45 else 1)
+		line.Position=UDim2.new(0,-1+row.shift,row.bottom/Signal.lines,0)
+		line.Size=UDim2.new(1,2,(row.top-row.bottom)/Signal.lines,0)
 		if i>self.count then line.Visible=true end
 	end
 	for i=count+1,self.count do self.pool[i].Visible=false end

@@ -118,7 +118,7 @@ function View:create(parent,state,action)
 	self.bank=Bank.new(self.light,self.basic)
 	if self.vhs and not self.basic then
 		self.signal=self.bank.index.Lounge.lighting.signal
-		self.tube=require(script.Parent.TubeFrame).story(frame,self.bank,ui,true)
+		self.tube=require(script.Parent.TubeFrame).story(frame,self.bank,ui,"finale")
 	end
 	if self.basic then simple(self,state.meta) else scenery(self,state.meta) end
 	self.dust={}

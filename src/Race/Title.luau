@@ -298,6 +298,7 @@ function Title:step(dt)
 	local touch=UIS.PreferredInput==Enum.PreferredInput.Touch
 	if touch~=self.touch then self:layout() end
 	if self.basic then self.basic:step(Motion.angle(self.clock)) end
+	self.track:draw(self.settings.vhs,self.root.AbsoluteSize,.2,0,self.clock)
 	if not self.art then return end
 	self:light()
 	local frame=Motion.angle(self.clock)
@@ -306,9 +307,6 @@ function Title:step(dt)
 	local drift=if self.settings.vhs then math.sin(self.clock*2)*.7+math.sin(self.clock*31)*.24 else 0
 	self.center.Position=UDim2.new(.5,drift,if touch then .47 else .5,0)
 	self.orbit.Position=self.center.Position
-	self.track.Visible=self.settings.vhs
-	self.track.Position=S(0,(1-self.clock*.085)%1)
-	self.track.BackgroundTransparency=.973+.011*math.sin(self.clock*53)
 end
 
 function Title.new(gui,controls,onPlay,onSetting)
@@ -361,7 +359,7 @@ function Title.new(gui,controls,onPlay,onSetting)
 	end
 	self.brand=art(root,"ArcaneKids",0,0,246,94)
 	self.opts=Options.new(self,root)
-	self.track=rect(root,0,0,1,.005,cream,.98)
+	self.track=require(script.Parent.TubeFrame).title(root,ui)
 	root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		if self.visible then self:layout() end
 	end)

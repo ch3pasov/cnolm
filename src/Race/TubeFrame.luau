@@ -7,15 +7,21 @@ local S=UDim2.fromScale
 
 -- These shots use a plain ViewportFrame instead of the racing SurfaceGui.
 -- Keep the moving scan field above the whole frame and trim its edges last.
-function Frame.story(parent,bank,ui,finale)
+function Frame.story(parent,bank,ui,profile)
 	local art=require(script.Parent.TapeArt)
 	local function fetch(loader)
 		local ok,content=pcall(loader,bank)
 		if ok then return content end
 	end
-	local frame=Frame.tracking(parent,fetch(art.tracking),1,ui,8,finale)
+	local frame=Frame.tracking(parent,fetch(art.tracking),1,ui,8,profile)
+	frame.aperture=parent
 	frame:mask(parent,fetch(art.matte),ui,9)
 	return frame
+end
+
+function Frame.title(parent,ui)
+	local ok,texture=pcall(require(script.Parent.TapeArt).tracking)
+	return Frame.tracking(parent,ok and texture,1,ui,8,"title")
 end
 
 -- On impact, Tape moves the picture by up to 10.48 output pixels.
@@ -29,15 +35,16 @@ function Frame.ride(display,tracking,matte,transparency,ui)
 	return frame
 end
 
-function Frame.tracking(parent,texture,transparency,ui,z,finale)
+function Frame.tracking(parent,texture,transparency,ui,z,profile)
 	local self=setmetatable({},Frame)
 	if not texture then return self end
 	local surface=ui("Frame",parent,{Name="Tape",Visible=false,BackgroundColor3=Color3.fromRGB(255,176,251),
 		BackgroundTransparency=transparency,Size=S(1,1),BorderSizePixel=0,ZIndex=z or 1})
 	self.tape=surface
-	local ok,art=pcall(require(script.Parent.TapeArt).raster)
+	surface.ClipsDescendants=true
+	local ok,art
+	if profile~="title" then ok,art=pcall(require(script.Parent.TapeArt).raster) end
 	if ok then
-		surface.ClipsDescendants=true
 		self.field=ui("ImageLabel",surface,{Name="Interleave",BackgroundTransparency=1,
 			ImageContent=art,ImageRectSize=Vector2.new(96,361),ResampleMode=Enum.ResamplerMode.Pixelated,
 			Size=S(1,361/360),ZIndex=z or 1})
@@ -49,17 +56,13 @@ function Frame.tracking(parent,texture,transparency,ui,z,finale)
 		end
 	end
 	self.lines,self.bands,self.visibleLines={},{},0
-	-- On the bright end shot alpha compositing almost erases the additive
-	-- tape highlights. Retain just the three strongest rows and size the
-	-- noise relative to the picture, independent of the device resolution.
-	self.lineGain=if finale then 5 else 1
-	for i=1,(if finale then 3 else 12) do
-		self.lines[i]=ui("ImageLabel",surface,{ImageContent=texture,BackgroundTransparency=1,ZIndex=z or 1,
-			Visible=false,Size=UDim2.new(1,0,0,2),ScaleType=Enum.ScaleType.Tile,TileSize=UDim2.fromOffset(256,2)})
-		if finale then
-			self.lines[i].TileSize=S(128/440,1)
-			self.lines[i].ResampleMode=Enum.ResamplerMode.Pixelated
-		end
+	self.profile=profile
+	for i=1,12 do
+		-- A nonzero ImageRectSize makes Studio stretch the selected row
+		-- once across the whole screen, ignoring the horizontal tile size.
+		self.lines[i]=ui("ImageLabel",surface,{Name="Dropout",ImageContent=texture,BackgroundTransparency=1,
+			ResampleMode=Enum.ResamplerMode.Pixelated,ZIndex=z or 1,
+			Visible=false,ScaleType=Enum.ScaleType.Tile})
 	end
 	return self
 end
@@ -80,7 +83,21 @@ function Frame:set(enabled)
 end
 -- The tube belongs to the combined frame. For a horizontal split,
 -- show each lane its crop of the same matte and leave the seam straight.
-function Frame:draw(enabled,size,bend,bleed,clock)
+-- Approximate additive highlights with white alpha. For a background b,
+-- mixing white by a/(1-b) adds a. Bound the correction on white and use
+-- the known cyan ramp on the two flat cards, before the gold 3D title.
+local function contrast(profile,card,y)
+	if profile=="intro" then
+		-- Dark lettering sits in the middle of each pale card. Limit
+		-- alpha there so a burst cannot bleach the faces of the letters.
+		local center=math.clamp((.19-math.abs(.5-y))/.13,0,1)
+		local background=if card and card<3 then math.max(32,70*(1-y)) else 37
+		return 255/(background+center*57)
+	end
+	if profile=="finale" then return 255/math.max(48,24+204*y) end
+	return 1.45
+end
+function Frame:draw(enabled,size,bend,bleed,clock,card)
 	local lane=self.lane
 	if enabled and lane and (lane.Size.X.Scale~=self.span or lane.Position.X.Scale~=self.origin) then
 		local span=math.max(.001,lane.Size.X.Scale)
@@ -140,13 +157,26 @@ function Frame:draw(enabled,size,bend,bleed,clock)
 				end
 			end
 			if self.projected then return end
-			local n=Tape.scan(clock,size.Y,self.bands,#self.lines)
+			local finale=self.profile=="finale"
+			local n=Tape.scan(clock,size.Y,self.bands,#self.lines,finale)
+			local origin,span=0,1
+			if self.aperture then
+				origin,span=self.aperture.Position.Y.Scale,math.max(.001,self.aperture.Size.Y.Scale)
+			elseif lane then
+				origin,span=Tape.top,Tape.height
+			end
+			local width=math.max(1,size.X/(self.span or 1))
+			local tile=128*size.Y/(if finale then 200 else 240)/width
+			local tick=math.floor(clock*60)
 			for i=1,n do
 				local line,band=self.lines[i],self.bands[i]
+				local seed=band.seed+tick
+				local left=(seed*53%128)/128*tile
 				line.Visible=true
-				line.Size=UDim2.new(1,0,1/216,0)
-				line.ImageTransparency=math.max(0,1-band[2]*self.lineGain)
-				line.Position=S(0,band[1])
+				line.TileSize=UDim2.fromOffset(math.max(1,math.round(tile*width)),math.max(2,math.ceil(2*size.Y*band[3])))
+				line.Size=S(1+left,band[3]/span)
+				line.ImageTransparency=math.max(0,1-band[2]*contrast(self.profile,card,band[1]))
+				line.Position=S(-left,(band[1]-origin)/span)
 			end
 			for i=n+1,self.visibleLines do self.lines[i].Visible=false end
 			self.visibleLines=n

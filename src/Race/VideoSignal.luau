@@ -38,14 +38,18 @@ local function stretch(y,lines,phase,edge,maximum)
 	if row>stop-span then return stop/lines end
 	return y
 end
-function Signal.line(t,y)
+function Signal.line(t,y,lines,noiseLines)
+	lines=lines or Signal.lines
+	noiseLines=noiseLines or Signal.noiseLines
 	local phase=frac(t)
-	y=(floor(y*400+phase)-phase)/400
-	y=stretch(y,400,t,.5*t,15)
-	y=stretch(y,400,1.2*t,.45*t+.5,8)
-	y=stretch(y,400,.5*t,.25-.35*t,11)
-	local noise=(floor(y*240+phase)-phase)/240
-	local shift=if frac(y*200)<.5 then .5*sin(t*13000) else 0
+	y=(floor(y*lines+phase)-phase)/lines
+	y=stretch(y,lines,t,.5*t,15)
+	y=stretch(y,lines,1.2*t,.45*t+.5,8)
+	y=stretch(y,lines,.5*t,.25-.35*t,11)
+	-- In the final scene the two grids coincide. The shader bypasses
+	-- the second floor, including on a stretched picture sample.
+	local noise=if noiseLines==lines then y else (floor(y*noiseLines+phase)-phase)/noiseLines
+	local shift=if frac(y*lines*.5)<.5 then .5*sin(t*13000) else 0
 	return y,noise,shift
 end
 -- The original's moving horizontal disturbance is a thresholded
@@ -102,23 +106,28 @@ end
 -- sample form one strip, including the three travelling line holds.
 -- The first dimension is bounded, so a very noisy frame cannot grow
 -- the number of UI objects or allocate a new table on every draw.
-function Signal.bands(t,height,threshold,rows,limit,holds)
+function Signal.bands(t,height,threshold,rows,limit,holds,lines)
+	lines=lines or Signal.lines
+	local noiseLines=math.min(lines,Signal.noiseLines)
 	local n,last,current=0,nil,nil
 	local count,previous,span=0,nil,nil
 	local phase=frac(t)
 	local canTrack=abs(sin(t*5))>.95
-	local minimum=(threshold-.3)/1.3
-	for j=0,Signal.lines-1 do
-		local source,noise,shift=Signal.line(t,(j+.5)/Signal.lines)
+	-- A direct viewport only has the two-row line-noise texture.
+	-- No work on the quiet frames when it has no tape atlas or holds.
+	if not (canTrack or threshold or holds) then return 0,0 end
+	local minimum=threshold and (threshold-.3)/1.3
+	for j=0,lines-1 do
+		local source,noise,shift=Signal.line(t,(j+.5)/lines,lines,noiseLines)
 		-- A hold must point at one *picture* sample, not just the same
 		-- coarser noise sample. Consecutive holds can also run together.
 		if holds then
-			if source==previous and abs(source*400-math.round(source*400))<1e-6 then
+			if source==previous and abs(source*lines-math.round(source*lines))<1e-6 then
 				if not span then
 					count+=1
 					span=holds[count] or {}
 					holds[count]=span
-					span.first,span.source=j-1,math.round(source*400)
+					span.first,span.source=j-1,math.round(source*lines)
 				end
 				span.stop=j+1
 			else
@@ -133,9 +142,9 @@ function Signal.bands(t,height,threshold,rows,limit,holds)
 		last,current=noise,nil
 		local y=noise*height
 		local gain=if canTrack then Signal.tracking(t,y) else 0
-		local env=Signal.envelope(t,y,minimum)
+		local env=if threshold then Signal.envelope(t,y,minimum) else 0
 		local peak=.3+1.3*env
-		if peak<threshold and gain<.002 then continue end
+		if gain<.002 and (not threshold or peak<threshold) then continue end
 		local cut=if env>0 then clamp((threshold-.3)/env-.3,0,1) else 1
 		local power=.1*peak
 		local track=gain>power*(1-cut)
@@ -155,7 +164,7 @@ function Signal.bands(t,height,threshold,rows,limit,holds)
 		band.bottom,band.top,band.shift=j,j+1,shift
 		band.gain,band.weight=if track then gain else power,weight
 		band.sample=if track then 16 else math.min(15,floor(cut*16))
-		band.seed=math.round(noise*Signal.noiseLines+phase)
+		band.seed=math.round(noise*noiseLines+phase)
 	end
 	return n,count
 end
