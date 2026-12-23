@@ -99,18 +99,34 @@ def register(api, journal, items, current, *, recover=None, approved_only=False,
         journal.recover(api, match[0], value)
     missing = [i for i in items if i["name"] not in current]
     pending = {}
+    limited = None
     for n, item in enumerate(missing, 1):
         name = item["name"]
         status = journal.find(item).get("state")
         if status == "rejected" or (approved_only and status not in ("created", "approved")):
             continue
+        if limited and status not in ("created", "approved", "pending"):
+            continue
         print(f"{n}/{len(missing)} · {name} ·", "проверка" if status else "загрузка", flush=True)
         if not status or status == "refused":
             assets.check_private(api)
-        asset = journal.obtain(api, item, AUDIO)
+        try:
+            asset = journal.obtain(api, item, AUDIO)
+        except roblox.RemoteError as exc:
+            # Only a definite refusal to create an asset allows a partial release.
+            # A throttled read, lost POST or privacy failure must still stop the run.
+            row = journal.find(item)
+            if exc.status != 429 or row.get("state") != "refused" or row.get("status") != 429:
+                raise
+            limited = exc
+            print("Roblox ограничил загрузку (HTTP 429). Проверяю уже принятые записи. "
+                  "Когда лимит снимут, повтори Upload.command --audio.", flush=True)
+            continue
         require(asset not in current.values() and asset not in pending, "Duplicate audio asset")
         pending[asset] = item
         print(name, asset, flush=True)
+    if limited and not pending:
+        raise limited
     active = dict(current)
     deadline = time.monotonic() + wait
     while pending:

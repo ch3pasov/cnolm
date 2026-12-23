@@ -64,9 +64,61 @@ class Recordings(unittest.TestCase):
         self.assertEqual(self.register(approved_only=True), {})
         self.api.lost = False
         with patch.object(self.api, "create", side_effect=roblox.RemoteError(roblox.HOST, 429)):
+            self.assertEqual(self.register(), {"sfxintro": 90001})
+        self.assertEqual(self.register(approved_only=True), {"sfxintro": 90001})
+        self.assertEqual(len(self.register()), 41)
+        self.assertEqual(self.api.writes, 41)
+
+    def test_quota_after_ten_releases_only_accepted_then_resumes(self):
+        create = self.api.create
+
+        def limited(item, folder):
+            if self.api.writes >= 10:
+                raise roblox.RemoteError(roblox.HOST, 429)
+            return create(item, folder)
+
+        with patch.object(self.api, "create", side_effect=limited) as requests:
+            partial = self.register()
+            self.assertEqual(requests.call_count, 11)
+            self.assertEqual(partial, {i["name"]: 90001+n for n, i in enumerate(self.items[:10])})
+            self.assertEqual(self.register(partial, approved_only=True), partial)
+            self.assertEqual(requests.call_count, 11)
+        self.assertEqual(len(self.register(partial)), 41)
+        self.assertEqual(self.api.writes, 41)
+
+    def test_quota_without_any_upload_is_an_error(self):
+        with patch.object(self.api, "create", side_effect=roblox.RemoteError(roblox.HOST, 429)) as requests:
             with self.assertRaises(roblox.RemoteError):
                 self.register()
-        self.assertEqual(self.register(approved_only=True), {"sfxintro": 90001})
+            self.assertEqual(requests.call_count, 1)
+        self.assertEqual(self.register(approved_only=True), {})
+
+    def test_limit_still_checks_older_files_and_waits_for_moderation(self):
+        existing = self.items[3]
+        op = self.api.create(existing, self.root)
+        self.journal.note(existing, state="pending", operation=op["path"])
+        self.api.moderation = "Reviewing"
+        with patch.object(self.api, "create", side_effect=roblox.RemoteError(roblox.HOST, 429)) as requests:
+            self.assertEqual(self.register(), {})
+            self.assertEqual(self.api.polls, 1)
+            self.api.moderation = "Approved"
+            self.assertEqual(self.register(approved_only=True), {existing["name"]: 90001})
+            self.assertEqual(requests.call_count, 1)
+        self.assertEqual(len(self.register()), 41)
+        self.assertEqual(self.api.writes, 41)
+
+    def test_throttled_operation_read_is_not_a_refused_post(self):
+        get = self.api.get
+
+        def throttled(path):
+            if path == "/assets/v1/operations/90002":
+                raise roblox.RemoteError(roblox.HOST, 429)
+            return get(path)
+
+        with patch.object(self.api, "get", side_effect=throttled), patch("assets.time.sleep"):
+            with self.assertRaises(roblox.RemoteError):
+                self.register()
+        self.assertEqual(audio.AudioJournal(self.path).find(self.items[1])["state"], "pending")
         self.assertEqual(len(self.register()), 41)
         self.assertEqual(self.api.writes, 41)
 
