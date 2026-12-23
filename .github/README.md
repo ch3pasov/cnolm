@@ -23,13 +23,13 @@ From there you ride a coffin through [eight courses](../src/Race/Courses.luau). 
 
 ## How to fly a coffin
 
-| Layout | Steer | Jump | Dive |
-| --- | --- | :---: | :---: |
-| Keys 1 | WASD | <kbd>C</kbd> | <kbd>V</kbd> |
-| Keys 2 | Arrows | <kbd>.</kbd> | <kbd>/</kbd> |
-| Gamepad | Left stick | <kbd>A</kbd> | <kbd>X</kbd> |
+| Steer | Jump | Dive |
+| --- | :---: | :---: |
+| WASD | <kbd>C</kbd> | <kbd>V</kbd> |
+| Arrow keys | <kbd>.</kbd> | <kbd>/</kbd> |
+| Left stick | <kbd>A</kbd> | <kbd>X</kbd> |
 
-Press jump to join and select a character. For thrust, release jump after takeoff, then press and hold it again. On touchscreens, use the stick and the two on-screen buttons.
+Pick one row per player. Press jump to join and select a character. For thrust, release jump after takeoff, then press and hold it again. On touchscreens, use the stick and the two on-screen buttons.
 
 ## One letter in the bar
 
