@@ -1,4 +1,4 @@
-[CNOLM](../.github/README.md) &nbsp; / &nbsp; Making the port &nbsp; · &nbsp; [Play on Roblox](https://www.roblox.com/games/94537388263215/CRAP-No-One-Loves-Me)
+[CNOLM](../.github/README.md) · [Play on Roblox](https://www.roblox.com/games/94537388263215/CRAP-No-One-Loves-Me) · [Build guide](releasing.md)
 
 # A phone, a coffin and one very stubborn letter
 

@@ -1,4 +1,4 @@
-[CNOLM](../.github/README.md) &nbsp; / &nbsp; Builds and releases &nbsp; · &nbsp; [Making the port](porting.md) &nbsp; · &nbsp; [Actions](https://github.com/ch3pasov/cnolm/actions/workflows/roblox.yml)
+[CNOLM](../.github/README.md) · [Making of](porting.md) · [Actions](https://github.com/ch3pasov/cnolm/actions/workflows/roblox.yml)
 
 # Building CNOLM
 

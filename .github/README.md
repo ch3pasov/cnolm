@@ -2,16 +2,15 @@
 
 <p align="center">
   <strong><a href="https://www.roblox.com/games/94537388263215/CRAP-No-One-Loves-Me">Play on Roblox</a></strong>
-  &nbsp; · &nbsp; <a href="../docs/porting.md">Making the port</a>
-  &nbsp; · &nbsp; <a href="#build-the-practice-track">Build the practice track</a>
-  &nbsp; · &nbsp; <a href="../docs/releasing.md">Builds and releases</a>
+  · <a href="../docs/porting.md">Making of</a>
+  · <a href="#build-the-practice-track">Build</a>
 </p>
 
 # CRAP! No One Loves Me
 
 An unofficial Roblox port of [Arcane Kids’ 2015 game](https://www.torahhorse.com/index.php/work/crap-no-one-loves-me/), written in Luau.
 
-Pick a stranger on a phone in a purple bar. Climb through the window. A little way down the line, a sign welcomes you to **THE END OF YOUR LIFE**. This is the tutorial.
+Pick a stranger on a phone in a purple bar. Dive through the window. A little way down the line, a sign welcomes you to **THE END OF YOUR LIFE**. This is the tutorial.
 
 <p align="center">
   <a href="../docs/images/the-bar.jpg"><img src="../docs/images/the-bar.jpg" width="49%" alt="Choosing a character on a phone in the purple lounge"></a>
@@ -24,13 +23,13 @@ From there you ride a coffin through [eight courses](../src/Race/Courses.luau). 
 
 ## How to fly a coffin
 
-| Action | Keyboard | Second keyboard layout | Gamepad |
-| --- | --- | --- | --- |
-| Steer | W A S D | Arrow keys | Left stick |
-| Join, select or jump | C | . | A |
-| Dive | V | / | X |
+| Layout | Steer | Jump | Dive |
+| --- | --- | :---: | :---: |
+| Keys 1 | WASD | <kbd>C</kbd> | <kbd>V</kbd> |
+| Keys 2 | Arrows | <kbd>.</kbd> | <kbd>/</kbd> |
+| Gamepad | Left stick | <kbd>A</kbd> | <kbd>X</kbd> |
 
-For thrust, release jump after takeoff, then press and hold it again. On touchscreens, use the stick and the two on-screen buttons.
+Press jump to join and select a character. For thrust, release jump after takeoff, then press and hold it again. On touchscreens, use the stick and the two on-screen buttons.
 
 ## One letter in the bar
 
@@ -40,7 +39,7 @@ For thrust, release jump after takeoff, then press and hold it again. On touchsc
 
 We changed **The Vape Beyond** to **The Tape Beyond**. It took one letter to turn the shop sign into a VHS joke. It took two attempts to make that letter look like a T.
 
-[See the failed first attempt, compare the opening credits, and find out why the phone came apart →](../docs/porting.md)
+[See the first attempt](../docs/porting.md#the-vape-beyond--the-tape-beyond) · [Compare the VHS effect](../docs/porting.md#finding-the-missing-lines) · [Fixing the phone](../docs/porting.md#starting-with-a-swipe)
 
 ## Build the practice track
 
