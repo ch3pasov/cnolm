@@ -93,19 +93,26 @@ function Audio.story(state)
 	score:keep(now)
 	table.clear(state.cues)
 end
-function Audio.title()
-	score:step(nil,os.clock())
+function Audio.title(paused)
+	if paused then score:keep(os.clock()) else score:step(nil,os.clock()) end
 end
 function Audio.fixed(sim)
 	score:fixed(sim)
 end
+local function muteStock()
+	if sounds.WIND then
+		sounds.WIND.Volume=0
+		sounds.JET.Volume=0
+	end
+end
+function Audio.pause()
+	score:pause()
+	muteStock()
+end
 function Audio.update(sim,muted)
 	if muted then
 		if music then music.fx:begin(false) end
-		if sounds.WIND then
-			sounds.WIND.Volume=0
-			sounds.JET.Volume=0
-		end
+		muteStock()
 		return
 	end
 	score:step(sim,os.clock())

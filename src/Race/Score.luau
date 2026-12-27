@@ -62,6 +62,17 @@ function Score:keep(now)
 	if self.slot and now-self.sent>=5 then self:message("keep",now) end
 end
 
+-- A trip to the menu should not start a second track or replay the
+-- launch and respawn cues. Silence just the beds and retain their state.
+function Score:pause()
+	local mix=self.mix
+	if not mix or not mix.players[1] then return end
+	local quiet="0,0,0,0,100000"
+	self.emit("ride "..quiet..(if mix.players[2] then " "..quiet else ""))
+	-- Resume can land on the same simulation tick, with unchanged gains.
+	mix.lastMessage,mix.last=nil,-1
+end
+
 function Score:step(sim,now)
 	local slot=if sim then tostring(sim.road.level or 1) else "title"
 	if self.slot~=slot or self.sim~=sim then

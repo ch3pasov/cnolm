@@ -81,7 +81,7 @@ function Phone:portraits(eye)
 			-- during Raise and for the front of the hair on a close pass.
 			local depth=-eye:PointToObjectSpace(rig.at.Position).Z
 			local k=Motion.portrait(depth,portrait)
-			rig:portrait(eye.Position,k,k>portrait)
+			rig:portrait(if rig.avatar then eye else eye.Position,k,k>portrait)
 		else
 			rig:restore()
 		end

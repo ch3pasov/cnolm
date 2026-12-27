@@ -2,6 +2,8 @@
 -- walking in lounge coordinates. Move the avatar, the board trigger and
 -- the cameras into road coordinates through a single spawn transform.
 local api=if game then nil else require("@lune/roblox")
+local Roster=if game then require(script.Parent.Roster) else require("./Roster")
+local Recovery=if game then require(script.Parent.RecoveryPose) else require("./RecoveryPose")
 local V=(Vector3 or api.Vector3).new
 local Camera=if game then require(script.Parent.StoryCamera) else require("./StoryCamera")
 local Boarding=if game then require(script.Parent.Boarding) else require("./Boarding")
@@ -23,7 +25,7 @@ end
 local function joint(actor,lens,t)
 	if actor.physical and actor.physical.active then return actor.physical.hip end
 	local bank=lens.bank
-	local id=actor.id
+	local id=Roster.motion(actor.id,lens.meta)
 	if bank then
 		local mode=actor.mode
 		if mode=="fall" then
@@ -46,8 +48,9 @@ local function joint(actor,lens,t)
 			end
 			return actor.pos+actor.rot:VectorToWorldSpace(hip)
 		elseif mode=="stand" and actor.getFrom=="fall" then
-			local sample=bank:clip("Stand"..id):marker(actor.clock)
-			return sample:Lerp(actor.pos+actor.rot:VectorToWorldSpace(hip),math.clamp((actor.clock-.39)/.36,0,1))
+			local sec,mix=Recovery.light(actor.clock)
+			local sample=bank:clip("Stand"..id):marker(sec)
+			return sample:Lerp(actor.pos+actor.rot:VectorToWorldSpace(hip),mix)
 		end
 	end
 	if actor.mode=="fall" then return lens.rest[actor.id] end
@@ -76,8 +79,9 @@ function Station.new(st,sim,charge,random,bank)
 	for i,p in sim.players do
 		local actor=st.actors[i]
 		local lens=Camera.new(st.meta,true)
+		lens.meta=st.meta
 		if bank then
-			local anchor=bank.index["Hero"..actor.id.."Lite"].joints.Hips
+			local anchor=bank.index["Hero"..Roster.motion(actor.id,st.meta).."Lite"].joints.Hips
 			lens.bank,lens.bone,lens.bind=bank,anchor[1],V(anchor[2],anchor[3],anchor[4])
 		end
 		lens.previous,lens.framed=lens.wide,lens.wide

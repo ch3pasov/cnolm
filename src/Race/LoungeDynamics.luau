@@ -1,6 +1,7 @@
 -- Fixed step shared by the two characters, the telephone launch,
 -- breakable pots and the animated transfer into each coffin.
 local api=if game then nil else require("@lune/roblox")
+local Roster=if game then require(script.Parent.Roster) else require("./Roster")
 local Rotation=if game then require(script.Parent.Rotation) else require("./Rotation")
 local V=(Vector3 or api.Vector3).new
 local C=(CFrame or api.CFrame).new
@@ -16,6 +17,7 @@ local function emit(st,name,id) table.insert(st.cues,{name,id}) end
 local function mode(p,name) p.mode,p.clock=name,0 end
 local Room=if game then require(script.Parent.RoomCollision) else require("./RoomCollision")
 local Walk=if game then require(script.Parent.LoungeWalker) else require("./LoungeWalker")
+local Recovery=if game then require(script.Parent.RecoveryPose) else require("./RecoveryPose")
 local Gait=if game then require(script.Parent.LoungeGait) else require("./LoungeGait")
 function Live.new(st,bank,seed,bar)
 	local data=bank:bodySetup()
@@ -29,9 +31,10 @@ function Live.new(st,bank,seed,bar)
 	return self
 end
 function Live:attach(st,p)
-	local d=self.data.actors[p.id]
+	local id=Roster.motion(p.id,st.meta)
+	local d=self.data.actors[id]
 	local clip=self.bank:clip(d.release[st.level+1].name)
-	local body=Body.new(d,st.level,clip,self.bank:clip("Fall"..p.id):frame(1),if self.bar then p.id else nil)
+	local body=Body.new(d,st.level,clip,self.bank:clip("Fall"..id):frame(1),if self.bar then id else nil)
 	p.physical=body
 	body.player=p
 	body.idle,body.walk={},{}
@@ -40,7 +43,7 @@ function Live:attach(st,p)
 	local phone=C(unpack(st.meta.miniPhone))
 	body.rootOffset=body.heading:VectorToObjectSpace(clip:marker(0)-phone.Position)
 	if self.bar then
-		p.gait=Gait.new(self.bank,p.id)
+		p.gait=Gait.new(self.bank,id)
 		p.gait:reset(st.frames+2)
 		p.joint=p.pos+p.rot:VectorToWorldSpace(p.gait.hip)
 	else p.heading,p.rot,p.prevRot=body.heading,body.heading,body.heading end
@@ -52,9 +55,10 @@ local function loosen(bank,st,p,v)
 		rig.active=true
 		return
 	end
-	local poses=bank:clip("Idle"..p.id):sample(st.time+p.id*.171,true,rig.idle)
+	local id=Roster.motion(p.id,st.meta)
+	local poses=bank:clip("Idle"..id):sample(st.time+id*.171,true,rig.idle)
 	if p.weight>.001 then
-		local walk=bank:clip("Walk"..p.id):sample(p.walk,true,rig.walk)
+		local walk=bank:clip("Walk"..id):sample(p.walk,true,rig.walk)
 		for i,now in poses do poses[i]=now:Lerp(walk[i],p.weight) end
 	end
 	rig:detach(C(p.pos)*p.rot,poses,v)
@@ -91,6 +95,12 @@ local function getUp(st,p)
 	p.pos=rig.hip
 	p.ground,p.rise,p.vel=true,st.time,O
 	p.getFrom=p.mode
+	local id=Roster.motion(p.id,st.meta)
+	local bank=st.physics.bank
+	p.gait=p.gait or Gait.new(bank,id)
+	p.gait:reset()
+	rig.recovery=rig.recovery or Recovery.new(bank,id)
+	rig.recovery:start(rig,p,st.scene=="Station")
 	mode(p,"stand")
 	emit(st,"stand",p.index)
 end
@@ -109,8 +119,6 @@ function Live:control(st,p,u)
 			p.pos=rig.upFrom
 			rig.active=false
 			p.proxy.force=nil
-			p.gait=p.gait or Gait.new(self.bank,p.id)
-			p.gait:reset()
 			mode(p,"walk")
 		end
 		return true

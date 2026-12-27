@@ -190,10 +190,15 @@ end
 function Controls:start(count,starter)
 	self:stop()
 	self.model:start(count,devices(),starter)
+	self:resume(nil)
+end
+function Controls:resume(state)
+	-- Keep the assigned controllers and last-used prompts across the menu.
+	self:clear()
 	self.active=true
 	self.context.Enabled=true
 	self:fit()
-	self:room(nil)
+	self:room(state)
 	self:showTouch(UIS.PreferredInput==Enum.PreferredInput.Touch,true)
 	for _,gamepad in UIS:GetConnectedGamepads() do
 		for _,state in UIS:GetGamepadState(gamepad) do
@@ -204,6 +209,8 @@ end
 local padActions={ButtonA=5,ButtonX=6}
 function Controls.new(gui,onKey)
 	local model=Model.new()
+	-- Keep phones single-player even when a paired pad becomes preferred.
+	model.handheld=UIS.TouchEnabled and (UIS.AccelerometerEnabled or not UIS.KeyboardEnabled or not UIS.MouseEnabled)
 	local self=setmetatable({model=model,bindings={{},{}},active=false,navLock={}},Controls)
 	self:mobile(gui)
 	local context=ui("InputContext",RS,{Name="RideControls",Priority=1000,Sink=true,Enabled=false})

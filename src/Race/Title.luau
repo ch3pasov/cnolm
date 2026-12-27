@@ -1,8 +1,10 @@
 local UIS=game:GetService("UserInputService")
 local Display=require(script.Parent.Display)
 local Options=require(script.Parent.Options)
+local Actions=require(script.Parent.TouchActions)
 local Motion=require(script.Parent.TitleMotion)
 local Media=require(script.Parent.Media)
+local VCR=require(script.Parent.VCR)
 local Layout=require(script.Parent.TouchLayout)
 local Title={}
 Title.__index=Title
@@ -45,7 +47,9 @@ local function resize(self,dim)
 	local scale=math.min(w/570,h/768)
 	local touch=UIS.PreferredInput==Enum.PreferredInput.Touch
 	self.touch=touch
-	self.opts:layout(dim,touch)
+	self.opts:layout(dim,touch or self.controls.model.handheld==true)
+	-- Leave the Roblox top bar clear on portrait phones.
+	self.newGame.Position=UDim2.new(1,-12,0,if w<420 then 64 else 12)
 	self.centerScale.Scale=math.max(.1,scale)
 	self.orbitScale.Scale=self.centerScale.Scale
 	local logoScale=math.min(h/768,w/810)
@@ -114,6 +118,7 @@ function Title:highlight(button,pointer)
 	self.selected=button
 	self.outline[1].Enabled=button==1 and not pointer
 	self.outline[2].Enabled=button==2 and not pointer
+	self.outline[3].Enabled=button==3 and not pointer
 	self.hover=if pointer then button else nil
 end
 
@@ -122,7 +127,10 @@ function Title:set(name,value)
 	self.onSetting(self.settings,name)
 end
 function Title:defaults()
-	self.settings={tutorial=true,music=10,sfx=10,full=true,vhs=true,hints=true}
+	local defaults={tutorial=true,music=10,sfx=10,full=true,vhs=true,hints=true,vanilla=false}
+	-- The paused course holds a reference to this table.
+	self.settings=self.settings or {}
+	for key,value in defaults do self.settings[key]=value end
 	self.onSetting(self.settings)
 end
 function Title:opacity(main,panel)
@@ -133,6 +141,14 @@ function Title:opacity(main,panel)
 	self.brand.ImageTransparency=1-main
 	self.playArt.ImageTransparency=1-main
 	self.optionArt.ImageTransparency=1-main
+	self.resumeLabel.TextTransparency=if self.font then 1 else 1-main
+	if self.onResume and self.font then
+		for _,tile in self.resumeText.Glyphs:GetChildren() do
+			if tile:IsA("ImageLabel") then tile.ImageTransparency=1-main end
+		end
+	end
+	self.resumeLabel.BackgroundTransparency=1-.94*main
+	self.newGame.Visible=self.onResume~=nil and not self.open and not self.starting and main>.95
 	for _,stroke in self.outline do stroke.Transparency=1-.84*main end
 	self.opts.root.GroupTransparency=1-panel
 end
@@ -140,6 +156,7 @@ end
 function Title:options(value,pad)
 	if not self.visible or self.starting or self.open==value then return end
 	self.open=value
+	self.cancelNew()
 	self.onSetting(self.settings,"options")
 	self.front.Interactable=not value
 	self.pressed=nil
@@ -153,8 +170,12 @@ function Title:options(value,pad)
 	self.cross={age=0,main=self.mainAlpha,panel=self.panelAlpha}
 end
 
-function Title:play(device)
+function Title:play(device,fresh)
 	if not self.visible or self.open or self.starting or self.clock<self.fade then return end
+	if self.onResume and not fresh then
+		self.onResume()
+		return
+	end
 	-- GameMenu.Starting fades Main before loading VapeScene. The tutorial
 	-- flag chooses only the destination after the lounge.
 	self.starting={device=device,alpha=self.mainAlpha}
@@ -167,12 +188,16 @@ function Title:key(key,pad)
 	if not self.visible or self.starting or self.clock<self.fade then return end
 	if self.open then self.opts:key(key,pad) return end
 	local group,binding=self.controls.model:find(key)
-	if binding==5 then self:play(group)
+	if self.onResume and (key=="M" or key=="ButtonB") then self:play(pad)
 	elseif key=="Down" or key=="DPadDown" or key=="Up" or key=="DPadUp" or key=="Tab" then
-		self:highlight(if self.selected==2 then 1 else 2)
+		local count=if self.onResume then 3 else 2
+		local step=if key=="Up" or key=="DPadUp" then -1 else 1
+		self:highlight(1+((self.selected or 1)-1+step)%count)
 	elseif key=="O" or key=="ButtonSelect" then self:options(true,pad)
-	elseif key=="Return" or key=="Space" or key=="ButtonA" or key=="ButtonStart" then
-		if self.selected==2 then self:options(true,pad) else self:play(pad) end
+	elseif key=="Return" or key=="Space" or key=="ButtonA" or key=="ButtonStart" or binding==5 then
+		if self.selected==3 and self.onResume then self.confirmNew()
+		elseif self.selected==2 then self:options(true,pad)
+		else self:play(pad or group) end
 	elseif pad and (key=="ButtonB" or key=="ButtonX" or key=="ButtonY") then
 		self:play(pad)
 	end
@@ -198,6 +223,12 @@ function Title:load()
 	bind(self.shade,self.shadeImage)
 	resize(self,self.root.AbsoluteSize)
 	self.font=self.media:load("font",512,288)
+	if self.onResume then
+		self.setResume("RESUME",self.font)
+		self.setFresh(self.newGame.Text,self.font)
+		self.newGame.TextTransparency=1
+		self:opacity(self.mainAlpha,self.panelAlpha)
+	end
 	local face=self.media:load("face",352,470)
 	cut(self.logo,face,0,0,352,331)
 	cut(self.playArt,face,63,331,226,85)
@@ -214,6 +245,10 @@ function Title:unload()
 	if self.basic then self.basic:destroy() self.basic=nil end
 	for _,v in {self.wings[1],self.wings[2],self.marks[1],self.marks[2],self.shade,self.brand,self.logo,self.playArt,self.optionArt,self.coffin} do bind(v) end
 	self.opts:close()
+	self.setResume("",nil)
+	self.setFresh("",nil)
+	self.resumeLabel.TextTransparency=1-self.mainAlpha
+	self.newGame.TextTransparency=0
 	self.shadeImage,self.shadeBuffer,self.field,self.lastLight=nil,nil,nil,nil
 	self.font,self.handle,self.scratch,self.spin,self.wingKey,self.chunk=nil,nil,nil,nil,nil,nil
 	self.media:destroy()
@@ -240,12 +275,15 @@ function Title:layout()
 	end
 end
 
-function Title:show()
+function Title:show(onResume)
+	self.onResume=onResume
+	self.playArt.Visible=not onResume
+	self.resumeLabel.Visible=onResume~=nil
 	self.starting=nil
 	self.visible=true
 	self.clock=0
 	self.open=false
-	self.fade=if self.shown then 1 else 4/3
+	self.fade=if onResume then .2 elseif self.shown then 1 else 4/3
 	self.shown=true
 	self.cross=nil
 	self.pressed=nil
@@ -261,6 +299,8 @@ function Title:show()
 end
 
 function Title:hide()
+	self.cancelNew()
+	self.onResume=nil
 	self.visible=false
 	self.open=false
 	self.root.Visible=false
@@ -344,7 +384,25 @@ function Title.new(gui,controls,onPlay,onSetting)
 	local play=tap(main,"Play",429,529,168,66,function() self:play() end)
 	local options=tap(main,"Options",429,603,168,40,function() self:options(true) end)
 	self.playButton,self.optionsButton=play,options
-	self.outline={focus(play),focus(options)}
+	local resume=ui("TextLabel",play,{Name="Resume",Text="RESUME",Size=S(1,1),Font=Enum.Font.RobotoMono,
+		TextColor3=cream,TextScaled=true,BackgroundColor3=pink,BorderSizePixel=0,ZIndex=2,Visible=false})
+	self.setResume,self.resumeText=VCR.line(rect(resume,.065,.08,.87,.84,pink,1),"",cream)
+	ui("UICorner",resume,{CornerRadius=UDim.new(0,6)})
+	self.resumeLabel=resume
+	local fresh=ui("TextButton",root,{Name="NewGame",Text="NEW GAME",AnchorPoint=V(1,0),Size=O(158,44),
+		TextColor3=cream,Font=Enum.Font.RobotoMono,TextSize=15,Selectable=false,BackgroundColor3=rgb(37,16,36),
+		BackgroundTransparency=.12,BorderSizePixel=0,ZIndex=3,Visible=false})
+	ui("UICorner",fresh,{CornerRadius=UDim.new(0,6)})
+	self.newGame=fresh
+	self.setFresh=VCR.line(rect(fresh,.045,.14,.91,.72,black,1),"",cream)
+	self.cancelNew,self.confirmNew=Actions.confirm(fresh,function(armed)
+		fresh.Text=if armed then "END CURRENT RUN?" else "NEW GAME"
+		if self.font then self.setFresh(fresh.Text,self.font) end
+		fresh.BackgroundColor3=if armed then pink else rgb(37,16,36)
+	end,function()
+		if self.onResume then self:play(nil,true) end
+	end)
+	self.outline={focus(play),focus(options),focus(fresh)}
 	self.keys={self.playArt,self.optionArt}
 	for i,b in {play,options} do
 		b.MouseEnter:Connect(function()

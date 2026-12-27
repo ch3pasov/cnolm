@@ -1,6 +1,7 @@
 -- Local, deterministic front end. World axes here are reflected Unity metres,
 -- just like the course solver. Rendering and asset availability never gate input.
 local api=if game then nil else require("@lune/roblox")
+local Roster=if game then require(script.Parent.Roster) else require("./Roster")
 local Rotation=if game then require(script.Parent.Rotation) else require("./Rotation")
 local CF=CFrame or api.CFrame
 local Road=if game then require(script.Parent.Road) else require("./Road")
@@ -50,6 +51,9 @@ local function makeActor(meta,i,id,station)
 end
 function Story.new(index,scene,level,count,ids)
 	local meta=index.catalog
+	if ids and table.find(ids,Roster.avatar) then
+		meta=Roster.extend(meta,if table.find(ids,Roster.body) then 1 else Roster.body)
+	end
 	local self=setmetatable({meta=meta,scene=scene,level=level,actors={},frames=0,time=0,
 		occupied={},panes={},vases={},cues={},done=false,joined=0,clear=0,count=count,
 		chair=index.Lounge.stools,decor={},bulbs=0,walkForward=V(1,0,0)},Story)
@@ -85,8 +89,9 @@ function Story:party()
 	if self.bar then
 		for i,p in self.actors do
 			if ids[i] then continue end
-			for j=0,2 do
-				local id=(p.id+j-1)%3+1
+			local count=#self.meta.avatar
+			for j=0,count-1 do
+				local id=(p.id+j-1)%count+1
 				if not used[id] then ids[i],used[id]=id,true break end
 			end
 		end
@@ -94,8 +99,9 @@ function Story:party()
 	return ids,doors
 end
 function Story:available(p,step)
-	for k=1,3 do
-		local id=(p.id-1+k*step)%3+1
+	local count=#self.meta.avatar
+	for k=1,count do
+		local id=(p.id-1+k*step)%count+1
 		local available=true
 		for _,other in self.actors do
 			if p~=other and other.id==id then available=false break end
@@ -291,7 +297,7 @@ function Story:lounge(p,v)
 end
 function Story:shatter(name,p,landing)
 	if self.vases[name] or not self.decor[name] then return end
-	local kind=if landing then p.id else 1
+	local kind=if landing then Roster.motion(p.id,self.meta) else 1
 	local start=self.meta.pottery.contact[kind]
 	if start==0 then return end
 	if not landing and (self.time<.5 or p.vel.Magnitude<self.meta.pottery.speed) then return end
@@ -389,7 +395,7 @@ function Story:tick(inputs)
 		elseif p.mode=="walk" or p.mode=="dive" then self:move(p,u)
 		elseif p.mode=="fall" then
 			if u.press then p.pending=true end
-			if self.frames==self.meta.pottery.contact[p.id] then self:shatter("Vase",p,true) end
+			if self.frames==self.meta.pottery.contact[Roster.motion(p.id,self.meta)] then self:shatter("Vase",p,true) end
 			if self.frames==60 then emit(self,"drop",i) end
 			if self.frames==127 then emit(self,"bump",i) end
 			if self.frames>=210 and (p.pending or math.abs(u.x)+math.abs(u.y)>.22) then

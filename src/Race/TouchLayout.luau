@@ -2,11 +2,16 @@
 local Layout={}
 local min,max,floor=math.min,math.max,math.floor
 
-function Layout.settings(w,h,touch)
-	if not touch then return 512,488,max(.1,min((w-20)/512,(h-20)/488,h/768)),false end
-	local wide=w/h>1.42
-	local x,y=512,if wide then 299 else 246
-	return x,y,max(.1,min((w-24)/x,(h-26)/y,1.5)),wide
+function Layout.settings(w,h,touch,topInset)
+	if not touch then return 512,488,max(.1,min((w-20)/512,(h-20)/488,h/768)),false,.487 end
+	-- Keep all five labels below their checkboxes on touch. In portrait,
+	-- a side-by-side label is too small and the vertical space is free.
+	local x,y=512,299
+	-- The Back button shares the top-left corner with the Roblox menu.
+	-- Shift only an otherwise overlapping panel down below the top bar.
+	local top=max(13,topInset or 0)
+	local scale=max(.1,min((w-24)/x,(h-top-13)/y,1.5))
+	return x,y,scale,true,max(.5,(top+y*scale*.5)/max(1,h))
 end
 
 function Layout.menu(w,h)
@@ -39,6 +44,14 @@ function Layout.buttons(w,h,count,slot)
 	local right=x*w+width-inset
 	local base=y*h+height-bottom
 	return left,right,base,edge
+end
+
+-- Solo hints sit clear of the stick and the centre of the handset.
+-- Leave room for its 14 px hit margin as well as the prompt's pop-in.
+function Layout.prompt(w,h,joining)
+	if joining then return w*.5,h*.89 end
+	local left,_,base,size=Layout.buttons(w,h,1,1)
+	return left+.5*size,base-size-22
 end
 
 return Layout

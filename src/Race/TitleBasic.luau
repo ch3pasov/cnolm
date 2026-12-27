@@ -41,6 +41,7 @@ function Basic.new(title)
 	-- Title paints the original Wingdings texture when images are available.
 	-- Unsupported text substitutes render as boxes on some clients.
 	self.play=button(title.playButton,pink,"PLAY",paper)
+	self.play.Visible=not title.onResume
 	self.options=button(title.optionsButton,rgb(128,118,133),"OPTIONS",black)
 	self:step(0)
 	return self

@@ -78,9 +78,7 @@ function HUD.new(root,state,model,action,hints,light,bank)
 		self.tabs=button(root,"Advance",function() action("Use") end)
 		self.tabs.ZIndex=8
 	else
-		local group,menu=Actions.new(root,"Menu",false)
-		self.tabs=group
-		menu.Activated:Connect(function() action("Menu") end)
+		self.tabs=Actions.new(root,"Menu",function() action("Menu") end)
 	end
 	if state.scene=="Lounge" then
 		-- GoToLevel starts one ten-second countdown when the first
@@ -137,6 +135,7 @@ function HUD:draw(i,st,touch)
 	local p,s=st.actors[i],self.views[i]
 	local device,keys=self.model:prompt(i,touch)
 	local mobile=device=="touch"
+	local solo=(touch or self.model.handheld) and st.count==1
 	local pad=device=="gamepad" or mobile
 	local dim=s.base.AbsoluteSize
 	local mode=p.mode
@@ -154,7 +153,7 @@ function HUD:draw(i,st,touch)
 	-- OverlayUI.PressStart belongs to the character-selection lounge.
 	-- MiniVapeLounge only has the score and the in-world sign.
 	if s.panel then
-		s.panel:draw(st.bar.overlay[i],keys,pad,true,self.hints)
+		s.panel:draw(st.bar.overlay[i],keys,pad,true,self.hints,solo)
 	elseif s.prompt then
 		local display,age,dismiss=verb,1,false
 		if mode=="join" then
@@ -175,10 +174,10 @@ function HUD:draw(i,st,touch)
 			key=if pad then "X" else Input.display(keys[6])
 			age=p.clock
 		end
-		s.prompt:show(display,pad,key,keys,dim,i==2,false,age,dismiss)
+		s.prompt:show(display,pad,key,keys,dim,i==2,solo,age,dismiss)
 	else return end
 	if s.join then
-		local free=st.count==1 and st.clear==0
+		local free=not touch and not self.model.handheld and st.count==1 and st.clear==0
 		local other=self.model.keys[self.model.group[2]]
 		if s.spare then s.spare:draw(st.bar.overlay[2],other,touch,free,self.hints)
 		else s.other:show(if free then "TO JOIN" else "",touch,if touch then "A" else Input.display(other[5]),other,dim,true,false,st.time-.3,false) end

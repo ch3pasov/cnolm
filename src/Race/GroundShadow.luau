@@ -1,6 +1,7 @@
 -- Orthographic shadow rays in the lounge frame. Both cameras share the
 -- original floor textures. No extra parts, lights or individual blob decals.
 local api=if game then nil else require("@lune/roblox")
+local Roster=if game then require(script.Parent.Roster) else require("./Roster")
 local V=(Vector3 or api.Vector3).new
 local T=(Vector2 or api.Vector2).new
 local floor,ceil,min,max=math.floor,math.ceil,math.min,math.max
@@ -62,12 +63,12 @@ local function receiver(bank,key,light)
 		lo=table.create(h,w),hi=table.create(h,-1),prevLo=table.create(h,w),prevHi=table.create(h,-1),prevMask=buffer.create(w*h),
 		starts={},ends={},vx={},vz={},coverage=buffer.create(w*h)}
 end
-function Shadow.new(bank,ids)
+function Shadow.new(bank,ids,meta)
 	local light=bank.paint
 	local self=setmetatable({casters={},planes={},ray=light.localSun/light.localSun.Y,
 		light=light,device=if bank.bar then nil else bank.index.Station.light.phoneShadow[tostring(light.level)]},Shadow)
 	for _,id in ids do
-		local key="Hero"..id.."Shadow"
+		local key="Hero"..Roster.motion(id,meta).."Shadow"
 		self.casters[id]=caster(bank.index[key],bank.media:buffer(key))
 		if bank.bar then self.casters[id].height={} end
 	end

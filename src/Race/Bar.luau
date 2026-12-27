@@ -1,6 +1,7 @@
 -- VapeLounge, PlayerCamera selection and the GoToLevel trigger.
 -- Keep the selected body in the same physical room as the other two.
 local api=if game then nil else require("@lune/roblox")
+local Roster=if game then require(script.Parent.Roster) else require("./Roster")
 local C=(CFrame or api.CFrame).new
 local V=(Vector3 or api.Vector3).new
 local Lens=if game then require(script.Parent.BarLens) else require("./BarLens")
@@ -27,7 +28,8 @@ local function bind(bar,p,id)
 	p.rot,p.prevRot,p.heading=cf.Rotation,cf.Rotation,cf.Rotation
 end
 function Bar.new(st,bank,seed)
-	local data=bank:barSetup()
+	local data=table.clone(bank:barSetup())
+	data.people=table.clone(data.people)
 	local live=Live.new(st,bank,seed,data)
 	local self=setmetatable({state=st,props=data,live=live,lens=Lens.new(st.meta,data,bank),
 		overlay={Press.new(),Press.new()},stools=Stools.build(data),available={1,2,3},guests={},random=live.clay.random},Bar)
@@ -45,6 +47,39 @@ function Bar.new(st,bank,seed)
 		self.guests[id]=guest
 	end
 	return self
+end
+-- Called only once the local appearance is usable. A slow lookup can
+-- append an option without reordering a swipe or a two-player selection.
+function Bar:addAvatar(portrait)
+	local id,d=Roster.avatar,Roster.guest
+	if self.props.people[id] then return end
+	self.originalCast=self.state.meta
+	self.state.meta=Roster.extend(self.state.meta)
+	self.props.people[id]=d
+	-- The selection lens adds its own offset for the moving phone.
+	local frame=if portrait then Roster.spawn*C(0,portrait.height,.70-portrait.depth) else C(unpack(d.frame))
+	self.lens.people[id]={frame=frame,height=d.height}
+	local guest=Walk.new(nil).root
+	guest.center=Roster.spawn.Position+V(0,1.16,0)
+	guest.inv=0
+	self.guests[id]=guest
+	table.insert(self.available,id)
+end
+function Bar:removeAvatar()
+	local id,st=Roster.avatar,self.state
+	local slot=table.find(self.available,id)
+	if not slot then return false end
+	table.remove(self.available,slot)
+	st.meta,self.originalCast=self.originalCast,nil
+	for _,p in st.actors do
+		if p.mode=="pick" and (p.id==id or self.lens.ports[p.index].id==id) then
+			if p.id==id then p.choice=1 bind(self,p,self.available[1]) end
+			p.lastId,p.interrupted=nil,nil
+			self.lens:refocus(p,st)
+		end
+	end
+	self.guests[id],self.props.people[id],self.lens.people[id]=nil,nil,nil
+	return true
 end
 function Bar:join(p)
 	local st=self.state

@@ -163,6 +163,7 @@ function Body:pose(rig,alpha)
 	local back=at:Inverse()
 	for i,f in links do links[i]=back*f end
 	for i,j in self.skin do rig.poses[i]=links[j]*self.neutral[i] end
+	if self.recovery and self.player.mode=="stand" then self.recovery:draw(self,rig,at,alpha) end
 	rig:apply(rig.poses,at)
 end
 return Body

@@ -17,7 +17,7 @@ Pick a stranger on a phone in a purple bar. Dive through the window. A little wa
   <a href="../docs/images/the-station.jpg"><img src="../docs/images/the-station.jpg" width="49%" alt="The turquoise station under a pink sky, with a coffin in each gate"></a>
 </p>
 
-From there you ride a coffin through [eight courses](../src/Race/Courses.luau). Play solo or share a screen with a second player on the same device. Each Roblox server takes one account.
+From there you ride a coffin through [eight courses](../src/Race/Courses.luau). Play solo on your phone or share a screen with a second player on desktop. Each Roblox server takes one account.
 
 [![A coffin clears a purple bend high above the road, with a giant watching from the skyline](../docs/images/the-jump.jpg)](../docs/images/the-jump.jpg)
 
@@ -30,6 +30,12 @@ From there you ride a coffin through [eight courses](../src/Race/Courses.luau). 
 | Left stick | <kbd>A</kbd> | <kbd>X</kbd> |
 
 Pick one row per player. Press jump to join and select a character. For thrust, release jump after takeoff, then press and hold it again. On touchscreens, use the stick and the two on-screen buttons.
+
+**Play as yourself.** Your Roblox outfit joins the three regulars at the bar once it loads. On a phone, press **A** to join, move the stick right from the first portrait to see your avatar, then press **A** to choose. Turn on **Options → Vanilla Game** for the original three. The switch starts off. You can change the cast until someone picks a character. After that, changes apply on your next visit to the bar.
+
+**Take a break.** Tap the menu icon twice, then choose **Resume** to pick up where you left off in the same session. Starting a new game asks for confirmation. If you get stuck, use **Respawn** in the Roblox menu to restart the current section.
+
+**Between runs.** Let the first second of the phone or death animation play, then tap anywhere to continue. The end film also takes two taps on its skip icon, so a stray tap won't skip the ending.
 
 ## One letter in the bar
 

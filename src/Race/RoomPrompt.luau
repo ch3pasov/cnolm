@@ -3,6 +3,7 @@
 -- key separate, including punctuation, unassigned pads and remaps.
 local Display=require(script.Parent.Display)
 local Input=require(script.Parent.InputModel)
+local Layout=require(script.Parent.TouchLayout)
 local Lens=require(script.Parent.StoryCamera)
 local ui,rect,label=Display.ui,Display.rect,Display.label
 local S,O,V=UDim2.fromScale,UDim2.fromOffset,Vector2.new
@@ -87,13 +88,21 @@ function Prompt:layout(verb,pad,key,keys,w,h,other,raised)
 	local device=if pad then "pad" elseif both then "both" else "keyboard"
 	local x,y=keys[1],keys[2]
 	if self.verb==verb and self.device==device and self.key==key and self.x==x and self.y==y
-		and self.w==w and self.h==h then return end
+		and self.w==w and self.h==h and self.raised==raised then return end
+	self.raised=raised
 	self.w,self.h,self.key,self.x,self.y,self.device,self.verb=w,h,key,x,y,device,verb
 	local width=math.max(89,math.min(w*(if w<h*1.16 then .443 else .249),h*.448))
 	local scale=if join then .54 elseif pick then .374 else .32
 	local height=math.max(36,width*scale)
 	if not pick and not join then width*=.79 end
-	self.root.Position=S(if other then .982 else .018,if raised then .41 else .977)
+	if raised then
+		local cx,cy=Layout.prompt(w,h,join)
+		self.root.AnchorPoint=V(.5,if join then .5 else 1)
+		self.root.Position=O(cx,cy)
+	else
+		self.root.AnchorPoint=V(if other then 1 else 0,1)
+		self.root.Position=S(if other then .982 else .018,.977)
+	end
 	self.root.Size=O(width,height)
 	if self.left then
 		self.left.Visible,self.right.Visible=pick,pick
@@ -106,7 +115,14 @@ function Prompt:layout(verb,pad,key,keys,w,h,other,raised)
 	self.lower.Visible=true
 	keyText(self.letter,key)
 	self.main(verb)
-	if join then
+	if join and raised then
+		self.upper.Visible=false
+		self.root.Size=O(width*.75,math.max(44,height*.57))
+		self.main("PRESS")
+		fit(self.lower,0,.1,.67,.8)
+		self.pad.Size=O(height*.44,height*.44)
+		self.pad.Position=S(.84,.5)
+	elseif join then
 		self.top("PRESS")
 		fit(self.upper,0,0,if pad then .66 else .499,.408)
 		fit(self.lower,0,.499,1,.501)

@@ -1,6 +1,8 @@
 local UIS=game:GetService("UserInputService")
 local Http=game:GetService("HttpService")
 local Story=require(script.Parent.Story)
+local Roster=require(script.Parent.Roster)
+local Avatar=require(script.Parent.Avatar)
 local StoryView=require(script.Parent.StoryView)
 local Local=require(script.Parent.LocalMeshes)
 local Audio=require(script.Parent.Audio)
@@ -24,6 +26,10 @@ local function prepare(root,state,controls,settings,callback,save)
 	end
 	return view
 end
+local function canJoin(self)
+	return self.state.scene=="Lounge" and self.state.count==1 and not self.controls.model.handheld
+		and UIS.PreferredInput~=Enum.PreferredInput.Touch and not next(self.controls.fingers)
+end
 function Player:command(name,slot)
 	local s=self.state
 	if s.scene=="Finale" then
@@ -34,12 +40,15 @@ function Player:command(name,slot)
 	end
 	if s.scene=="Intro" then
 		if name=="Use" then s:advanceCard() end
-	elseif name=="Menu" then self.next="Title"
+	elseif name=="Menu" then self.next="Pause"
 	elseif name=="Use" then self.pulses[slot]=true
-	elseif name=="Join" and s.count==1 and s.scene=="Lounge" then self.add=true end
+	elseif name=="Join" and canJoin(self) then self.add=true end
 end
 local function create(parent,controls,settings,room,level,n,device,ids,saved)
 	local index=Http:JSONDecode(script.Parent.StoryData:WaitForChild("Index").Value)
+	if not settings.vanilla and (room=="Intro" or room=="Lounge") then
+		Avatar.request(index["Hero"..Roster.body.."Lite"].joints)
+	end
 	local state=if room=="Finale" then require(script.Parent.Finale).new(index.catalog.ending,level,n,saved)
 		else Story.new(index,room,level,n,ids)
 	local self=setmetatable({parent=parent,controls=controls,settings=settings,state=state,device=device,save=saved,acc=0,pulses={}},Player)
@@ -76,7 +85,7 @@ function Player.cancel(job)
 	if job.object then job.object:destroy() job.object=nil end
 end
 local function take(job,parent,controls,settings,level,device)
-	if job.options.full~=settings.full or job.options.vhs~=settings.vhs then return end
+	if job.options.full~=settings.full or job.options.vhs~=settings.vhs or job.options.vanilla~=settings.vanilla then return end
 	job.claimed=true
 	local deadline=os.clock()+12
 	while job.pending and not job.cancelled and os.clock()<deadline do task.wait() end
@@ -105,6 +114,8 @@ function Player.new(parent,controls,settings,room,level,n,device,ids,saved,cours
 		local ok,bar=pcall(require(script.Parent.Bar).new,state,self.view.bank,loungeSeed)
 		if not ok then self.view:destroy() error(bar) end
 		self.bar=bar
+		self.vanilla=settings.vanilla
+		self.awaitAvatar=not settings.vanilla
 	end
 	if course then
 		-- Finish the largest transient avatar builders before mounting
@@ -147,17 +158,57 @@ end
 function Player:join()
 	local state=self.state
 	self.add=false
-	if not state:addPlayer() then return end
+	if not canJoin(self) or not state:addPlayer() then return end
 	self.controls:start(2,self.device or 1)
 	self.view:add(2,state)
 	state:join(state.actors[2])
 	self.controls:room(state)
 	self.view.root.Parent:SetAttribute("Players",2)
 end
+local function picking(state)
+	for _,p in state.actors do
+		if p.mode=="join" or p.mode=="pick" then return true end
+	end
+	return false
+end
+local function addAvatar(self)
+	local portrait
+	for _,unit in self.view.units do portrait=unit.scene:addAvatar() end
+	self.bar:addAvatar(portrait)
+end
+local function clearAvatar(self)
+	for _,unit in self.view.units do unit.scene:removeAvatar() end
+end
+local function updateCast(self)
+	self.vanilla=self.settings.vanilla
+	-- Before selection, apply the switch when resuming the picker.
+	-- Once either player has picked, keep this party and its colliders.
+	for _,p in self.state.actors do
+		if p.mode~="join" and p.mode~="pick" then return end
+	end
+	self.awaitAvatar=not self.vanilla
+	if self.vanilla then
+		if self.bar:removeAvatar() then clearAvatar(self) end
+	else
+		Avatar.request(self.view.bank.index["Hero"..Roster.body.."Lite"].joints)
+	end
+end
 function Player:step(dt)
 	local state=self.state
 	local controls=self.controls
 	if self.next then return self.next end
+	if self.bar and self.vanilla~=self.settings.vanilla then updateCast(self) end
+	-- The personal slot becomes selectable only when every live lens can
+	-- render it. Neither a slow lookup nor a failed outfit blocks Play.
+	-- Never materialise a new obstacle in the middle of a walk or dive.
+	if self.awaitAvatar and picking(state) and Avatar.ready() then
+		self.awaitAvatar=false
+		local ok,err=pcall(addAvatar,self)
+		if not ok then
+			clearAvatar(self)
+			warn("CNOLM | Could not fit the local outfit",err)
+		end
+	end
 	if self.add then
 		self:join()
 		-- Initialise the new lens this very frame. Don't feed the same

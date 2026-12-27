@@ -85,6 +85,8 @@
 !/tests/controls.luau
 !/tests/frustum.luau
 !/tests/mobile.luau
+!/tests/phone_ui.luau
+!/tests/wardrobe.luau
 !/tests/grip_rows.luau
 !/tests/signal_assets.luau
 !/tests/keyboard.luau
@@ -117,6 +119,7 @@
 !/src/Race/Audio.luau
 !/src/Race/AudioIds.luau
 !/src/Race/Recordings.luau
+!/src/Race/Avatar.luau
 !/src/Race/Bar.luau
 !/src/Race/BarLens.luau
 !/src/Race/BarLight.luau
@@ -212,6 +215,9 @@
 !/src/Race/Reward.luau
 !/src/Race/RideEffects.luau
 !/src/Race/Road.luau
+!/src/Race/Roster.luau
+!/src/Race/R15Pose.luau
+!/src/Race/RecoveryPose.luau
 !/src/Race/RoadCoat.luau
 !/src/Race/RoadLines.luau
 !/src/Race/RoadSlice.luau

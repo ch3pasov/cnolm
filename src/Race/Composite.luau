@@ -275,8 +275,13 @@ local function station(self,stage)
 	local k=self.scale
 	local transform=if self.view==self.d.view then stage.origin
 		else self.d.camera.CFrame:ToObjectSpace(stage.origin)
+	-- Keep the avatar model together. Flattening it to individual MeshParts
+	-- discards Humanoid appearance data, classic shirts and layered clothing.
+	local avatar=stage.avatar
+	if avatar then self.guest=avatar:station(self.view,self.guest,transform,k) end
 	for _,p in stage.window:GetDescendants() do
 		if p:IsA("BasePart") and p.Transparency<1 then
+			if avatar and p:IsDescendantOf(avatar.body.world) then continue end
 			local gradient=if p==stage.letters then stage.signs[self.d.id]
 				elseif p==stage.panel then stage.boards[self.d.id] else nil
 			submit(self,p,scaled(transform*p.CFrame,k),k,p.Transparency,if gradient then white else nil)
@@ -297,6 +302,7 @@ local function station(self,stage)
 	end
 end
 function Composite:unloadStation()
+	if self.guest then self.guest.world:Destroy() self.guest=nil end
 	for p,key in self.objects do
 		if key.station then
 			key.copy:Destroy()
@@ -446,6 +452,7 @@ function Composite:draw(sim)
 	end
 end
 function Composite:destroy()
+	if self.guest then self.guest.world:Destroy() self.guest=nil end
 	if self.arcs then self.arcs:Destroy() end
 	if self.panel then self.panel:Destroy() end
 	for _,key in self.objects do key.copy:Destroy() end

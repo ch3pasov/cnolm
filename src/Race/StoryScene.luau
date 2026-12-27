@@ -1,5 +1,7 @@
 -- An isolated 3D stage. No Instances are parented to Workspace and no
 -- network physics are needed for a local two-player game.
+local Roster=require(script.Parent.Roster)
+local Recovery=require(script.Parent.RecoveryPose)
 local Display=require(script.Parent.Display)
 local Lens=require(script.Parent.StoryCamera)
 local Story=require(script.Parent.Story)
@@ -164,9 +166,31 @@ function glass:paint(_,n,v,h)
 	local light=math.max(0,n.Y)*.33+.46*fresnel+.24*h
 	return V(.44+.27*a+light,.72+.24*a+light,.87+.2*a+light)
 end
+function Scene:addAvatar()
+	local id=Roster.avatar
+	if self.rigs[id] then return self.rigs[id].avatar.pose.portrait end
+	local rig=self.bank:avatar(self.window,Roster.motion(id,self.meta))
+	self.rigs[id]=rig
+	self.lens.spawn[id],self.lens.portrait[id]=Roster.spawn,Roster.portrait
+	if self.bank.bar and not self.bank.basic then
+		rig.idle=require(script.Parent.LoungeGait).new(self.bank,Roster.body)
+	end
+	if not self.ground or not self.station then
+		self.shadows[id]=solid(self.window,"GuestShadow",C(),V(.02,.73,1.32),rgb(51,27,80),.55,Enum.PartType.Cylinder)
+	end
+	return rig.avatar.pose.portrait
+end
+function Scene:removeAvatar()
+	local id=Roster.avatar
+	local rig,shadow=self.rigs[id],self.shadows[id]
+	if rig then rig.model:Destroy() end
+	if shadow then shadow:Destroy() end
+	self.rigs[id],self.shadows[id],self.played[id]=nil,nil,nil
+	self.lens.spawn[id],self.lens.portrait[id]=nil,nil
+end
 function Scene.new(parent,bank,st,lens,light)
 	local station=st.scene=="Station"
-	local self=setmetatable({meta=bank.meta,lens=lens,bank=bank,rigs={},shadows={},groups={},lamps={},light=light,
+	local self=setmetatable({meta=st.meta,lens=lens,bank=bank,rigs={},shadows={},groups={},lamps={},light=light,
 		debris={},station=station,played={},paint=bank.paint},Scene)
 	if not st.shared then
 		local sky=rect(parent,0,0,1,1,white)
@@ -228,7 +252,7 @@ function Scene.new(parent,bank,st,lens,light)
 			self.glaze=require(script.Parent.PotteryView).new(view,bank.paint)
 			local ids={}
 			for i,p in st.actors do ids[i]=p.id end
-			self.ground=require(script.Parent.GroundShadow).new(bank,ids)
+			self.ground=require(script.Parent.GroundShadow).new(bank,ids,st.meta)
 		end
 		if not self.glaze then self.ceramic=pcall(bank.template,bank,"Ceramic") end
 		for name,at in st.decor do
@@ -238,8 +262,9 @@ function Scene.new(parent,bank,st,lens,light)
 				V(.02,.57,1.04),rgb(87,62,107),.39,Enum.PartType.Cylinder)
 		end
 	end
-	for i=1,if station then st.count else 3 do
+	for i=1,if station then st.count else #st.meta.avatar do
 		local id=if station then st.actors[i].id else i
+		if id==Roster.avatar then self:addAvatar() continue end
 		self.rigs[id]=variant(bank,id,light,view)
 		if bank.bar and not bank.basic then
 			self.rigs[id].idle=require(script.Parent.LoungeGait).new(bank,id)
@@ -426,6 +451,7 @@ local function position(p,k)
 end
 local function drawActor(self,rig,id,p,t,alpha)
 	local shade=self.shadows[id]
+	local motion=Roster.motion(id,self.meta)
 	rig.shadowPose=nil
 	if not p or p.mode=="join" or p.mode=="pick" or (p.mode=="select" and not p.gait) then
 		if self.light and not rig.idle then t=math.floor(t*24)/24 end
@@ -444,12 +470,12 @@ local function drawActor(self,rig,id,p,t,alpha)
 			if shade then follow(shade,spawn.Position,.013) end
 			return
 		end
-		local tick=t+id*.171
+		local tick=t+motion*.171
 		if tick==self.played[id] then return end
 		self.played[id]=tick
 		local spawn=self.lens.spawn[id]
-		rig:walk(id,tick,0,0,spawn)
-		follow(shade,spawn.Position,.013)
+		rig:walk(motion,tick,0,0,spawn)
+		if shade then follow(shade,spawn.Position,.013) end
 		return
 	end
 	local pos,rotation=position(p,alpha)
@@ -471,10 +497,11 @@ local function drawActor(self,rig,id,p,t,alpha)
 		local weight=p.prevWeight+(p.weight-p.prevWeight)*alpha
 		local dist=p.prevWalk+(p.walk-p.prevWalk)*alpha
 		if p.gait then p.gait:draw(rig,alpha,C(pos)*rotation)
-		else rig:walk(id,t+id*.171,dist,weight,C(pos)*rotation) end
+		else rig:walk(motion,t+motion*.171,dist,weight,C(pos)*rotation) end
 	elseif mode=="fall" or (mode=="stand" and p.getFrom=="fall") then
-		local clip=(if mode=="fall" then "Fall" else "Stand")..id
-		local sec=if mode=="fall" then math.clamp(t-1,0,2.5) else clock
+		local clip=(if mode=="fall" then "Fall" else "Stand")..motion
+		local sec,mix=Recovery.light(clock)
+		if mode=="fall" then sec=math.clamp(t-1,0,2.5) end
 		local root=self.bank:clip(clip):marker(sec)
 		shadowAt=root
 		if mode=="fall" then
@@ -483,15 +510,14 @@ local function drawActor(self,rig,id,p,t,alpha)
 				if sec>=2.5 then self.played[id]="down" end
 			end
 		else
-			local mix=math.clamp((clock-.39)/.36,0,1)
-			rig:transition(clip,sec,C(root:Lerp(pos,mix)),nil,id,mix,t+id*.171,rotation)
+			rig:transition(clip,sec,C(root:Lerp(pos,mix)),nil,motion,mix,t+motion*.171,rotation)
 		end
 	elseif mode=="dive" or mode=="stand" then
 		local blend=if mode=="stand" then math.clamp(clock/.61,0,1) else 0
 		local sec=if mode=="dive" then math.min(1.23,clock) else 1.23
 		local height=1.2-.94*math.clamp(sec/.82,0,1)
 		local basis=(p.startDive or rotation):Lerp(rotation,blend)
-		rig:transition("Dive",sec,C(pos+Y*(height*(1-blend)))*basis,rig.info.dive,id,blend,t+id*.171)
+		rig:transition("Dive",sec,C(pos+Y*(height*(1-blend)))*basis,rig.info.dive,motion,blend,t+motion*.171)
 	elseif mode=="exit" then
 		local target=xyz(self.meta.chute)
 		local k=math.clamp(clock/.74,0,1)
@@ -508,7 +534,7 @@ local function drawActor(self,rig,id,p,t,alpha)
 end
 -- The room animators and the lighting pass need real world coordinates.
 -- Only the final render of a MenuArm shot uses a camera-space stage.
--- Keep the whole room and all three subjects in the same depth buffer.
+-- Keep the whole room and the entire cast in the same depth buffer.
 function Scene:presentRoom(props)
 	local world=self.roomFrame
 	if not world then
@@ -519,7 +545,9 @@ function Scene:presentRoom(props)
 		self.roomFrame=world
 	end
 	for _,item in self.window:GetChildren() do
-		if item~=world and item~=props and (item:IsA("Model") or item:IsA("BasePart")) then
+		-- The R15 WorldModel already received this eye in Avatar:portrait.
+		if item~=world and item~=props and not item:IsA("WorldModel")
+			and (item:IsA("Model") or item:IsA("BasePart")) then
 			item.Parent=world
 		end
 	end

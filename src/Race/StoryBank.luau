@@ -342,7 +342,20 @@ function Bank:rig(key,parent)
 	if clothing then clothing.rig=rig end
 	return rig
 end
+-- The small opening package includes this bank before gameplay
+-- modules arrive. Resolve character dependencies only in the full game.
+function Bank:avatar(parent,motion)
+	local Avatar=require(script.Parent.Avatar)
+	local info=self.index["Hero"..motion.."Lite"]
+	local avatar=Avatar.new(info.joints,parent)
+	return setmetatable({model=avatar.body.world,avatar=avatar,info=info,bank=self,poses={},other={}},Rig)
+end
 function Rig:apply(poses,at)
+	if self.avatar then
+		self.at=at
+		self.avatar:apply(poses,at)
+		return
+	end
 	if self.joints then
 		local origin=at or C()
 		for _,piece in self.joints do piece.p.CFrame=origin*poses[piece.id]*piece.at end
@@ -363,6 +376,7 @@ end
 -- exactly the same screen pixels in the room and through the phone.
 -- Reuse the originals instead of allocating bones on every new swipe.
 function Rig:portrait(eye,k,close)
+	if self.avatar then self.avatar:portrait(eye,k) return end
 	if self.projected~=k then
 		self.projected,self.dirty=k,true
 		for _,piece in self.segments do
@@ -387,6 +401,7 @@ function Rig:portrait(eye,k,close)
 	self.dirty=false
 end
 function Rig:restore()
+	if self.avatar then self.avatar:restore() return end
 	if not self.projected then return end
 	self.projected=false
 	for _,piece in self.segments do
@@ -406,7 +421,12 @@ function Rig:transition(clip,t,at,map,id,k,age,align)
 	local poses=self.bank:clip(clip):sample(t,false,self.poses,map)
 	if k>0 then
 		local target=self.bank:clip("Idle"..id):sample(age,true,self.other)
-		for i,pose in poses do poses[i]=pose:Lerp(if align then align*target[i] else target[i],k) end
+		if align and self.bank.index["Rest"..id] then
+			self.recovery=self.recovery or require(script.Parent.RecoveryPose).new(self.bank,id)
+			self.recovery:blend(poses,poses,C(),target,align,k)
+		else
+			for i,pose in poses do poses[i]=pose:Lerp(if align then align*target[i] else target[i],k) end
+		end
 	end
 	self:apply(poses,at)
 end

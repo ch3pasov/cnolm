@@ -1,4 +1,5 @@
 local UIS=game:GetService("UserInputService")
+local GuiService=game:GetService("GuiService")
 local Display=require(script.Parent.Display)
 local Input=require(script.Parent.InputModel)
 local VCR=require(script.Parent.VCR)
@@ -33,10 +34,10 @@ local function box(face,x,y,w,h)
 	face.Size=O(w,h)
 end
 function Options:layout(dim,touch)
-	local w,h,scale,wide=Layout.settings(dim.X,math.max(dim.Y,1),touch)
+	local w,h,scale,wide,center=Layout.settings(dim.X,math.max(dim.Y,1),touch,GuiService.TopbarInset.Max.Y)
 	self.root.Size=O(w,h)
 	self.scale.Scale=scale
-	self.root.Position=S(.5,if touch then .5 else .487)
+	self.root.Position=S(.5,center)
 	-- This is the size Roblox actually gives this client. The game cannot
 	-- set an operating-system display mode from a LocalScript.
 	local dimensions=string.format("%d x %d",math.round(dim.X),math.round(dim.Y))
@@ -55,11 +56,14 @@ function Options:layout(dim,touch)
 	local bw=512
 	box(root.Flags,x,y,bw,if wide then 123 else 74)
 	for i,b in self.rows[2] do
-		local width=118
-		box(b.face,x+8+(i-1)*(width+8),y+4,width,if wide then 115 else 66)
-		box(b.face.Box,if wide then 35 else 2,if wide then 8 else 9,47,47)
+		local width=(bw-12)/#self.rows[2]
+		box(b.face,x+8+(i-1)*width,y+4,width-4,if wide then 115 else 66)
+		local side=if wide then 47 else 32
+		box(b.face.Box,if wide then (width-4-side)/2 else 1,if wide then 8 else 17,47,47)
+		b.face.Box.UIScale.Scale=side/47
 		for j,line in b.lines do
-			box(line.holder,if wide then 2 else 50,(if wide then 61 else 8)+(j-1)*24,if wide then 114 else 66,24)
+			local left=if wide then 2 else 35
+			box(line.holder,left,(if wide then 61 else 8)+(j-1)*24,width-left-6,24)
 		end
 	end
 	y=if wide then 208 else 155
@@ -211,13 +215,14 @@ function Options.new(menu,parent)
 	letter(reset.face,"RESET",5,0,148,26)
 	letter(reset.face,"OPTIONS",5,24,148,26)
 	panel(base,"Flags",0,74,512,74)
-	for i,option in {{"tutorial","PLAY","TUTORIAL"},{"hints","SHOW","HINTS"},{"vhs","VHS","EFFECTS"},{"full","FULL","DETAIL"}} do
+	for i,option in {{"tutorial","PLAY","TUTORIAL"},{"hints","SHOW","HINTS"},{"vhs","VHS","EFFECTS"},{"full","FULL","DETAIL"},{"vanilla","VANILLA","GAME"}} do
 		local name=option[1]
-		local b=control(2,name,8+(i-1)*126,78,118,66,berry,function()
+		local b=control(2,name,8+(i-1)*100,78,96,66,berry,function()
 			menu:set(name,not menu.settings[name])
 		end)
 		b.flag=name
 		local box=panel(b.face,"Box",2,9,47,47,lime)
+		ui("UIScale",box,{Scale=1})
 		b.check=panel(box,"Tick",11,23,13,4,berry)
 		b.check.Rotation=45
 		panel(b.check,"Stroke",3,-10,26,4,berry).Rotation=-98

@@ -539,8 +539,15 @@ local function collide(a,b)
 	end
 end
 
-function Sim:continueRace(id)
-	if self.phase=="won" and self.finished>2 and id==self.winner then
+function Sim:resultReady(touch)
+	if self.phase=="lost" then return self.finished+1e-6>=Defeat.retryDelay end
+	if self.phase~="won" then return false end
+	-- Handheld players can tap after the phone's first second. The
+	-- original controller and keyboard keep their two-second delay.
+	return if touch then self.finished+1e-6>=1 else self.finished>2
+end
+function Sim:continueRace(id,touch)
+	if self.phase=="won" and self:resultReady(touch) and id==self.winner then
 		self.phase="advance"
 		self.departure=0
 	end

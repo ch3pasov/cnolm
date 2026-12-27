@@ -163,7 +163,8 @@ function View:connect(station,screens)
 	window.Visible=false
 	local title=self.units[1].scene.title
 	local panel=self.units[1].scene.room:FindFirstChild("Panel")
-	local group={origin=station.origin,window=window,letters=title and title:FindFirstChild("Title"),
+	local guest=self.units[1].scene.rigs[require(script.Parent.Roster).avatar]
+	local group={origin=station.origin,window=window,avatar=guest and guest.avatar,letters=title and title:FindFirstChild("Title"),
 		panel=panel,signs={},boards={},near=self.bank.meta.roomNear or .2}
 	for i,d in screens do
 		d.station=group

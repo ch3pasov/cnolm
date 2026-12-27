@@ -1,6 +1,7 @@
 -- Orthographic overlay painted after both 3D cameras. Keep the authored
 -- positions for player two, including the reversed dive and get-up rows.
 local Press=require(script.Parent.PressStart)
+local Layout=require(script.Parent.TouchLayout)
 local Display=require(script.Parent.Display)
 local Input=require(script.Parent.InputModel)
 local ui,rect=Display.ui,Display.rect
@@ -67,17 +68,23 @@ local function make(self,id)
 	end
 	return section
 end
-local function paint(self,section,pose,keys,pad,s,w,h,x0,y0,factor,sub)
+local function paint(self,section,pose,keys,pad,s,w,h,x0,y0,factor,sub,handheld)
 	local left,top,right,bottom=w,h,0,0
 	-- The join panel is shown before a controller is claimed.
 	local device=if pad and section.area.Name~="TO JOIN" then 2 else 1
+	local solo=handheld and section.area.Name=="TO JOIN"
 	for _,entry in section.objects do
 		local d,f=entry.item,entry.face
 		local tag,kind,action=d[1],d[2],d[3]
 		local enabled=kind==0 or kind==device
+		if solo and (tag=="Key" or tag=="BackSeparator" or tag=="BackTO JOIN" or tag=="TO JOIN") then enabled=false end
 		if f.Visible~=enabled then f.Visible=enabled end
 		if not enabled then continue end
 		local x,y,a,b=Press.project(section.data,factor,sub,d)
+		if solo and tag=="A" then
+			-- Centre the only input cap in the space beside PRESS.
+			x-=.11*factor*sub
+		end
 		x,y,a,b=x0+x*s,y0+y*s,a*s,b*s
 		left,top=math.min(left,x),math.min(top,y)
 		right,bottom=math.max(right,x+a),math.max(bottom,y+b)
@@ -106,10 +113,21 @@ local function paint(self,section,pose,keys,pad,s,w,h,x0,y0,factor,sub)
 		if entry.at~=at then entry.at=at f.Position=at end
 		if entry.size~=size then entry.size=size f.Size=size end
 	end
+	-- Keep the same artwork and animation, but the solo PRESS A prompt
+	-- still needs a full finger-sized target when just one row is drawn.
+	if handheld then
+		local cx,cy=Layout.prompt(w,h,solo)
+		local dx,dy=cx-(left+right)*.5,cy-(if solo then (top+bottom)*.5 else bottom)
+		section.area.Position=S(dx/w,dy/h)
+		local grow=math.max(0,(44-(bottom-top))*.5)
+		left,right,top,bottom=left+dx,right+dx,top+dy-grow,bottom+dy+grow
+	else
+		section.area.Position=S(0,0)
+	end
 	self.button.Position=S(left/w,top/h)
 	self.button.Size=S((right-left)/w,(bottom-top)/h)
 end
-function Overlay:draw(pose,keys,pad,enabled,hints)
+function Overlay:draw(pose,keys,pad,enabled,hints,handheld)
 	local name,scale,sub=pose:current(hints)
 	if not name or not enabled then
 		if self.root.Visible then self.root.Visible=false end
@@ -124,7 +142,7 @@ function Overlay:draw(pose,keys,pad,enabled,hints)
 		section.area.Visible=true
 	end
 	local x,y,s=Press.root(dim.X,dim.Y,self.index)
-	paint(self,section,pose,keys,pad,s,dim.X,dim.Y,x,y,scale,sub)
+	paint(self,section,pose,keys,pad,s,dim.X,dim.Y,x,y,scale,sub,handheld)
 	if not self.root.Visible then self.root.Visible=true end
 end
 return Overlay

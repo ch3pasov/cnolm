@@ -95,9 +95,7 @@ local function slot(self,i)
 	end
 end
 local function button(self,action)
-	local group,b=Actions.new(self.root,"Skip",false)
-	self.button=group
-	b.Activated:Connect(function() action("Skip",1) end)
+	self.button=Actions.new(self.root,"Skip",function() action("Skip",1) end)
 end
 function View:create(parent,state,action)
 	self.root=rect(parent,0,0,1,1,black)
@@ -347,6 +345,10 @@ function View:step(st,acc,dt,touch,pad)
 	self.camera.FieldOfView=fov
 	if id<5 then pose(self,st,t) else tally(self,st,t,acc) end
 	self.cut=id
+	if self.ready~=st.ready then
+		self.ready=st.ready
+		self.button:SetAttribute("End",st.ready==true)
+	end
 	self.button.Visible=touch
 end
 function View:destroy()

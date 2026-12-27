@@ -107,6 +107,17 @@ local function phone(self,q,p,t)
 	q.eye=q.current+sway(ref,t)
 	q.pickTime,q.frame=t,ref
 end
+-- Options can retire the portrait in the middle of a swipe. Reframe
+-- behind the menu so the phone never pans to an empty place at the bar.
+function Lens:refocus(p,st)
+	local q=self.ports[p.index]
+	table.clear(q.pending)
+	q.queued=false
+	choose(self,q,p.id,glassHeight(self,q,p,st.frames+1))
+	q.left=0
+	phone(self,q,p,st.time)
+	q.previous=q.eye
+end
 function Lens:layout(st)
 	local count=st.joined
 	local a,b=st.actors[1],st.actors[2]

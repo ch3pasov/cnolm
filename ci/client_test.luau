@@ -5,6 +5,30 @@ local luau=require("@lune/luau")
 local function exec(path,env)
 	return luau.load(fs.readFile(path),{environment=env,debugName=path})()
 end
+-- The server initially sends just the opening modules. Load those actual
+-- modules in isolation so a gameplay dependency cannot silently delay it.
+local function checkOpening()
+	local source=fs.readFile("delivery/Load.server.luau")
+	local names=assert(source:match("local function opening%(%)%s+.-for _,name in {([^}]+)} do"))
+	local root=rb.Instance.new("Folder")
+	local loaded={}
+	for name in names:gmatch('"(%w+)"') do
+		local mod=rb.Instance.new("ModuleScript")
+		mod.Name=name
+		mod.Parent=root
+	end
+	local function import(mod)
+		if loaded[mod] then return loaded[mod] end
+		local env={script=mod,require=import,game={GetService=function() return {} end}}
+		for _,key in {"CFrame","Color3","ColorSequence","Enum","Instance","UDim","UDim2","Vector2","Vector3"} do env[key]=rb[key] end
+		loaded[mod]=exec("src/Race/"..mod.Name..".luau",env)
+		return loaded[mod]
+	end
+	assert(import(root.FirstPlay))
+	for _,mod in root:GetChildren() do import(mod) end
+	print("Opening loads in isolation",#root:GetChildren(),"modules")
+end
+checkOpening()
 local function signal()
 	local hook={}
 	function hook:Connect(cb)
@@ -269,14 +293,27 @@ local function testLounge()
 		assert(#queue==1)
 		table.remove(queue,1)()
 	end
-	local opts={vhs=true,full=true,hints=true}
+	local opts={vhs=true,full=true,hints=true,vanilla=false}
+	local fitted,choices,requests,removals=0,0,0,0
+	local available=false
+	local joints={}
 	local screen={AbsoluteSize=rb.Vector2.new(1280,720)}
 	local handle={model={},fingers={},start=function() starts+=1 end,room=function()end,showTouch=function()end}
 	local content={
 		StoryData={WaitForChild=function() return {Value="{}"} end},
-		Story={step=1/60,new=function(_,scene,level,n) return {level=level,scene=scene,count=n,time=0} end},
+		Roster={body=2,avatar=4},
+		Avatar={request=function(data)
+			assert(data==joints)
+			requests+=1
+		end,ready=function() return available end},
+		Story={step=1/60,new=function(_,scene,level,n) return {level=level,scene=scene,count=n,time=0,actors={{mode="pick"}}} end},
 		LocalMeshes={release=function()end},
-		Bar={new=function(_,_,seed) assert(seed==51) seeds+=1 return {} end},
+		Bar={new=function(_,_,seed)
+			assert(seed==51)
+			seeds+=1
+			return {addAvatar=function() assert(fitted==choices+1) choices+=1 end,
+				removeAvatar=function() return true end}
+		end},
 		Audio={room=function() rooms+=1 end,story=function()end},
 		StoryView={},Station={},
 	}
@@ -284,14 +321,20 @@ local function testLounge()
 		built+=1
 		if job and job.simulateLimit then error("Low memory") end
 		live+=1
-		return {hud={hints=cfg.hints},bank={},light=light,number=built,
+		return {hud={hints=cfg.hints},bank={index={Hero2Lite={joints=joints}}},light=light,number=built,
+			units={{scene={addAvatar=function() fitted+=1 end,
+				removeAvatar=function() removals+=1 end}}},
 			step=function()end,root={Visible=false,AbsoluteSize=parent.AbsoluteSize},set=screen,
 			destroy=function() live-=1 end}
 	end
 	content.StoryView.new=view
+	local inputs={PreferredInput=rb.Enum.PreferredInput.Touch}
 	local player=exec("src/Race/StoryPlayer.luau",{
 		Enum=rb.Enum,script={Parent=content},require=function(o) return o end,
-		game={GetService=function()return {JSONDecode=function()return {}end}end},
+		game={GetService=function(_,service)
+			if service=="UserInputService" then return inputs end
+			return {JSONDecode=function()return {Hero2Lite={joints=joints}}end}
+		end},
 		task={defer=function(cb)table.insert(queue,cb)end,wait=resume},
 	})
 	local function stage() return player.preload(screen,handle,opts) end
@@ -331,7 +374,57 @@ local function testLounge()
 	player.cancel(ready)
 	player.cancel(ready)
 	assert(live==0 and #queue==0 and starts==5)
-	print("Lounge preload covers early Play, cancellation, hints, VHS changes, split screen and retry")
+	assert(fitted==0 and choices==0 and requests>0)
+	local before=stage()
+	resume()
+	local count,last=requests,built
+	available=true
+	opts.vanilla=true
+	assert(play(before)==last+1 and requests==count and choices==0)
+	local vanilla=stage()
+	resume()
+	assert(requests==count)
+	opts.vanilla=false
+	assert(play(vanilla)==last+3 and choices==1 and fitted==1)
+	available=false
+	local late=stage()
+	resume()
+	local room=player.new(screen,handle,opts,"Lounge",1,1,2,nil,nil,nil,51,late)
+	assert(choices==1)
+	available=true
+	room.state.actors[1].mode="walk"
+	room:step(0)
+	assert(choices==1)
+	room.state.actors[2]={mode="join"}
+	room:step(0)
+	room:step(0)
+	assert(choices==2 and fitted==2)
+	-- A chosen character must survive a change in Options.
+	opts.vanilla=true
+	room:step(0)
+	assert(removals==0)
+	opts.vanilla=false
+	room:step(0)
+	room.state.actors[1].mode="pick"
+	opts.vanilla=true
+	room:step(0)
+	room:step(0)
+	assert(removals==1 and choices==2)
+	opts.vanilla=false
+	room:step(0)
+	assert(choices==3 and fitted==3)
+	room:command("Join")
+	assert(not room.add)
+	inputs.PreferredInput=rb.Enum.PreferredInput.Gamepad
+	handle.model.handheld=true
+	room:command("Join")
+	assert(not room.add)
+	handle.model.handheld=false
+	room:command("Join")
+	assert(room.add)
+	room:destroy()
+	assert(live==0 and #queue==0)
+	print("Lounge preload covers early Play, cancellation, hints, VHS, vanilla changes, delayed outfit, split screen and retry")
 end
 testLounge()
 

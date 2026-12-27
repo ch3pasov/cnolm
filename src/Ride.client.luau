@@ -48,9 +48,16 @@ outcome.Name="Results"
 local status=label(outcome,"",.06,.313,.88,.15,mint,mono)
 local total=label(outcome,"",.1,.495,.8,.06,white,mono)
 local again,nextLabel=button(outcome,"Continue",.29,.635,.42,.081,pink)
-local tools,reset,exit=require(race:WaitForChild("TouchActions")).new(gui,"Restart",true)
-local phonePress=ui("TextButton",gui,{Name="PhoneContinue",Text="",BackgroundTransparency=1,
-	AnchorPoint=Vector2.new(.5,.5),Size=S(.58,.72),Position=S(.5,.5),Selectable=false,Visible=false})
+local pause
+local tools=require(race:WaitForChild("TouchActions")).new(gui,"Menu",function() pause() end)
+local reset=ui("BindableEvent",gui,{Name="ResetRun"})
+-- The film extends under the notch margins. Let a fresh result tap
+-- reach those edges as well, while leaving the controls in safe bounds.
+local resultLayer=ui("ScreenGui",gui.Parent,{Name="CNOLMResults",ScreenInsets=Enum.ScreenInsets.None,
+	ClipToDeviceSafeArea=false,ResetOnSpawn=false,DisplayOrder=gui.DisplayOrder+1})
+gui.Destroying:Connect(function() resultLayer:Destroy() end)
+local phonePress=ui("TextButton",resultLayer,{Name="PhoneContinue",Text="",BackgroundTransparency=1,
+	AnchorPoint=Vector2.new(.5,.5),Size=S(1,1),Position=S(.5,.5),ZIndex=4,Selectable=false,Visible=false})
 local whiteout=rect(gui,0,0,1,1,Color3.new(1,1,1))
 whiteout.Name="Whiteout"
 whiteout.ZIndex=5
@@ -102,7 +109,21 @@ local function clearViews()
 	for _,d in screens do d:destroy() end
 	table.clear(screens)
 end
+-- There is no Workspace character. Let the native confirmation dialog
+-- dispatch to this cabinet instead. CoreScripts can register after Ride.
+local registration=0
 local function setPhase(name)
+	registration+=1
+	local version=registration
+	local enabled=name=="Race" or name=="Station" or name=="Lounge"
+	task.defer(function()
+		for _=1,40 do
+			if version~=registration or not gui.Parent then return end
+			if pcall(StarterGui.SetCore,StarterGui,"ResetButtonCallback",if enabled then reset else false) then return end
+			task.wait(.25)
+		end
+		warn("CNOLM | Reset Character callback unavailable")
+	end)
 	gui:SetAttribute("Phase",name)
 	gui:SetAttribute("Course",stage)
 	gui:SetAttribute("Players",party)
@@ -153,7 +174,8 @@ local function configure(settings,action)
 		end)
 		settings.full=detail:reset(if ok then level else nil) and not race:GetAttribute("Compact")
 	elseif action=="full" then detail:choose() end
-	if lounge and (settings.full~=lounge.options.full or settings.vhs~=lounge.options.vhs) then
+	if lounge and (settings.full~=lounge.options.full or settings.vhs~=lounge.options.vhs
+		or settings.vanilla~=lounge.options.vanilla) then
 		discardLounge()
 	end
 	Audio.configure(settings,action)
@@ -300,10 +322,53 @@ local function openRoom(scene,level,n,device,ids,saved,charge)
 	if scene=="Intro" and not front.view.basic then prepareLounge() end
 	busy=false
 end
+-- Keep the simulation, cameras, selected guests, controller slots and
+-- fractional tick alive while the real title and settings are on screen.
+-- No new lounge is preloaded over an existing run.
+local function resume()
+	if busy or not title.onResume then return end
+	busy=true
+	title:hide()
+	bg.Visible=true
+	local state=front and front.state
+	film:set(title.settings.vhs and (sim~=nil or front.station~=nil or state.scene=="Lounge"))
+	controls:resume(state)
+	if front then
+		front.view.root.Visible=true
+		front.view.hud.hints=title.settings.hints
+		if state.scene=="Lounge" then film:newLounge(front.view) end
+	else
+		drawRace(0)
+	end
+	detail:restart()
+	setPhase(if state then state.scene else "Race")
+	busy=false
+end
+pause=function()
+	if busy or title.visible or (not front and (not sim or sim.phase~="race")) then return end
+	busy=true
+	controls:stop()
+	if front then
+		front.next=nil
+		table.clear(front.pulses)
+		front.view.root.Visible=false
+	end
+	Audio.pause()
+	film:set(false)
+	bg.Visible=false
+	tools.Visible=false
+	hideResult()
+	title:show(resume)
+	setPhase("Title")
+	busy=false
+end
 local function selectRun(level,n,device)
+	bg.Visible=true
+	campaign=nil
 	openRoom("Lounge",level,n,device)
 end
 local function leaveRoom(where)
+	if where=="Pause" then pause() return end
 	if where=="Title" then home() return end
 	local state=front.state
 	local ids,slots=state:party()
@@ -331,6 +396,18 @@ end
 local function retry()
 	if sim then loadStage(stage,party,starter,nil,if campaign then {ids=campaign} else nil) end
 end
+reset.Event:Connect(function()
+	if busy or title.visible then return end
+	if sim and (sim.phase=="race" or sim.phase=="lost") then retry()
+	elseif front then
+		local st=front.state
+		if st.scene=="Station" then
+			openRoom("Station",stage,st.count,starter,st:party(),front.save,front.charge)
+		elseif st.scene=="Lounge" then
+			openRoom("Lounge",stage,st.count,starter)
+		end
+	end
+end)
 local function advance()
 	if not sim or busy or sim.transitioning then return end
 	sim.transitioning=true
@@ -346,11 +423,12 @@ local function advance()
 end
 local function key(name,pad)
 	if busy then return end
-	if front then front:key(name,pad) return end
 	if title.visible then title:key(name,pad) return end
+	if front then front:key(name,pad) return end
 	if not sim then return end
 	if name=="R" or name=="ButtonR1" then retry()
-	elseif name=="M" or name=="ButtonB" then home()
+	elseif name=="M" or name=="ButtonB" then
+		if sim.phase=="race" then pause() elseif not sim.transitioning then home() end
 	elseif sim.phase=="lost" and sim.finished+1e-6>=Defeat.retryDelay then
 		local _,id=controls.model:find(name)
 		if id==5 or name=="ButtonA" or name=="Return" then retry() end
@@ -358,24 +436,29 @@ local function key(name,pad)
 end
 controls=Controls.new(gui,key)
 title=Title.new(gui,controls,selectRun,configure)
-again.Activated:Connect(function()
-	if not sim then return end
-	if sim.phase=="won" then sim:continueRace(sim.winner) elseif sim.finished+1e-6>=Defeat.retryDelay then retry() end
-end)
-phonePress.Activated:Connect(function()
-	if busy or not sim then return end
-	if sim.phase=="lost" and sim.finished+1e-6>=Defeat.retryDelay then retry()
-	else sim:continueRace(sim.winner) end
-end)
-reset.Activated:Connect(retry)
-exit.Activated:Connect(home)
+-- A thumb held on A or the stick before the result appeared must lift
+-- first. Never carry the release of an earlier gesture into this action.
+local taps=setmetatable({},{__mode="k"})
+local function resultPress(input)
+	if busy or title.visible or not sim then return end
+	local touch=input.UserInputType==Enum.UserInputType.Touch
+	if touch and taps[input]~=sim then return end
+	taps[input]=nil
+	if not sim:resultReady(touch) then return end
+	if sim.phase=="lost" then retry() else sim:continueRace(sim.winner,touch) end
+end
+for _,target in {again,phonePress} do
+	target.InputBegan:Connect(function(input)
+		if input.UserInputType==Enum.UserInputType.Touch and sim and sim:resultReady(true) then taps[input]=sim end
+	end)
+	target.Activated:Connect(resultPress)
+end
 drawRace=function(dt)
 	if not sim then return end
 	local input=if controls.usingPad and UIS.PreferredInput~=Enum.PreferredInput.Touch then Enum.PreferredInput.Gamepad else UIS.PreferredInput
 	local mobile=input==Enum.PreferredInput.Touch
 	local pad=input==Enum.PreferredInput.Gamepad
 	local bounds=bg.AbsoluteSize
-	tools.Visible=mobile
 	acc+=math.min(dt,.16)
 	while acc>=Sim.dt do
 		acc-=Sim.dt
@@ -422,8 +505,10 @@ drawRace=function(dt)
 	end
 	film:draw(sim,nil,screens)
 	local rip=sim.phase=="lost" and screens[1].fx and screens[1].fx.hud.ending~=nil
-	phonePress.Visible=(phone==true and sim.phase=="won" and sim.finished>2) or (rip and sim.finished+1e-6>=Defeat.retryDelay) or false
-	phonePress.Size=if rip then S(1,.87) else S(.58,.72)
+	tools.Visible=mobile and sim.phase=="race"
+	local ready=sim:resultReady(mobile)
+	phonePress.Visible=ready and (mobile or phone==true or rip==true)
+	phonePress.Size=if mobile then S(1,1) elseif rip then S(1,.87) else S(.58,.72)
 	whiteout.Visible=phone==true and sim.phase=="advance" and sim.departure>=1.8
 	if whiteout.Visible then whiteout.BackgroundTransparency=math.clamp((2-sim.departure)*5,0,1) end
 	outcome.Visible=(not phone and sim.phase=="won") or (sim.phase=="lost" and not rip)
@@ -432,7 +517,7 @@ drawRace=function(dt)
 		status.Text=if won then (party==1 and "FINISH!" or "P"..sim.winner.." WINS!") else "GAME OVER"
 		status.TextColor3=if won then mint else pink
 		total.Text=string.format("%05.2f s    /    P1  %03d",sim.time,sim.players[1].points)..(if party==2 then string.format("    P2  %03d",sim.players[2].points) else "")
-		again.Visible=if won then sim.finished>2 else sim.finished+1e-6>=Defeat.retryDelay
+		again.Visible=ready
 		local nextCourse=if stage==#Courses then "MAIN MENU" else Courses[stage+1].label
 		nextLabel.Text=if won then (if mobile then "" else keyLabel.."   /   ")..nextCourse else "RETRY    /    "..Defeat.remaining(sim.finished)
 	end
@@ -470,6 +555,11 @@ end
 Run.PreRender:Connect(function(dt)
 	if workspace.CurrentCamera then workspace.CurrentCamera.CameraType=Enum.CameraType.Scriptable end
 	if busy then return end
+	if title.visible then
+		title:step(dt)
+		if title.visible and title.clock>=title.fade then Audio.title(title.onResume~=nil) end
+		return
+	end
 	if front then
 		local begin=os.clock()
 		local joining=front.add
@@ -489,11 +579,6 @@ Run.PreRender:Connect(function(dt)
 		end
 		if where then leaveRoom(where)
 		elseif not joining then observeDetail(dt,begin) end
-		return
-	end
-	if title.visible then
-		title:step(dt)
-		if title.visible and title.clock>=title.fade then Audio.title() end
 		return
 	end
 	local begin=os.clock()
