@@ -133,9 +133,16 @@ function HUD:layout(touch)
 end
 function HUD:draw(i,st,touch)
 	local p,s=st.actors[i],self.views[i]
+	-- The teammate's phone is visible. Its action prompts are not
+	-- buttons on this device, and must not compete with the local stick.
+	if self.model.onlineSeat and i~=self.model.onlineSeat then
+		if s.panel then s.panel.root.Visible=false end
+		if s.prompt then s.prompt.root.Visible=false end
+		return
+	end
 	local device,keys=self.model:prompt(i,touch)
 	local mobile=device=="touch"
-	local solo=(touch or self.model.handheld) and st.count==1
+	local solo=(touch or self.model.handheld) and (st.count==1 or self.model.onlineSeat~=nil)
 	local pad=device=="gamepad" or mobile
 	local dim=s.base.AbsoluteSize
 	local mode=p.mode

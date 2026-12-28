@@ -62,7 +62,7 @@ end
 -- automatic dive, character cycling button or custom skip.
 function Controls:room(state)
 	for i,s in self.surfaces do
-		local p=state and state.actors[i]
+		local p=state and state.actors[self.model.onlineSeat or i]
 		local mode=if p then p.mode else "race"
 		if s.mode==mode and s.count==self.model.count then continue end
 		s.mode,s.count=mode,self.model.count
@@ -189,7 +189,9 @@ function Controls:stop()
 end
 function Controls:start(count,starter)
 	self:stop()
-	self.model:start(count,devices(),starter)
+	-- Both panes remain visible online. Only one physical pad, touch
+	-- surface or keyboard row belongs to this device.
+	self.model:start(if self.model.onlineSeat then 1 else count,devices(),starter)
 	self:resume(nil)
 end
 function Controls:resume(state)

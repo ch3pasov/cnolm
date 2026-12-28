@@ -72,7 +72,7 @@ function Station.new(st,sim,charge,random,bank)
 	local self=setmetatable({state=st,sim=sim,charge=charge,origin=Boarding.door(sim.road,st.meta),
 		lenses={},split=1,before=1,visibility={}},Station)
 	st.shared,st.lightRandom=true,random
-	if bank and bank.bodySetup and bank.index.BodySetup and not bank.basic and not bank.light then
+	if bank and bank.bodySetup and bank.index.BodySetup and (st.online or (not bank.basic and not bank.light)) then
 		local seed=sim.road.edgeSeed or (if random then math.floor(random()*2147483) else 204)
 		st.physics=Dynamics.new(st,bank,seed)
 	end

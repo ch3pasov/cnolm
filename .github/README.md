@@ -17,7 +17,9 @@ Pick a stranger on a phone in a purple bar. Dive through the window. A little wa
   <a href="../docs/images/the-station.jpg"><img src="../docs/images/the-station.jpg" width="49%" alt="The turquoise station under a pink sky, with a coffin in each gate"></a>
 </p>
 
-From there you ride a coffin through [eight courses](../src/Race/Courses.luau). Play solo on your phone or share a screen with a second player on desktop. Each Roblox server takes one account.
+From there you ride a coffin through [eight courses](../src/Race/Courses.luau). **Play** starts a local run. On desktop, a second player can join on the same device.
+
+With **Vanilla Game** off, **Online Co-op** appears on servers with two seats. Choose **Quick Match** or **Invite a Friend**. Your friend chooses **Join Friend** from the title screen. Both players see the same split screen and each controls the rider marked **YOU**. Either player can pause. The winner advances to the next course. [Setup and testing](../docs/releasing.md#online-co-op)
 
 [![A coffin clears a purple bend high above the road, with a giant watching from the skyline](../docs/images/the-jump.jpg)](../docs/images/the-jump.jpg)
 

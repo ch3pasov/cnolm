@@ -125,14 +125,17 @@ end
 -- A split screen can have a keyboard on one side and a pad on the other.
 -- Reading a prompt never consumes an input edge.
 function Input:prompt(i,mobile)
+	if self.onlineSeat then
+		if i~=self.onlineSeat then return "gamepad",self.keys[self.group[2]] end
+		i=1
+	end
 	local device=self.last[i]
 	if mobile and device~="gamepad" then device="touch"
 	elseif not mobile and device=="touch" then device=nil end
 	return device or "keyboard",self.keys[self.group[i]]
 end
 
--- Rendering the sight between fixed steps must not consume a queued tap.
-function Input:axes(i)
+local function hardware(self,i)
 	local k=self.keyboard[self.group[i]]
 	local x,y=(k[2] and 1 or 0)-(k[1] and 1 or 0),(k[3] and 1 or 0)-(k[4] and 1 or 0)
 	local jump,dive=k[5],k[6]
@@ -149,8 +152,19 @@ function Input:axes(i)
 	return x,y,jump,dive
 end
 
+-- A network lane always displays its own last committed sample, even
+-- when this device supplies the second rider's controls.
+function Input:axes(i)
+	if self.onlineSeat then
+		local frame=self.onlineFrame and self.onlineFrame[i]
+		if frame then return frame.x,frame.y,frame.jump,frame.dive end
+		return 0,0,false,false
+	end
+	return hardware(self,i)
+end
+
 function Input:read(i)
-	local x,y,jump,dive=self:axes(i)
+	local x,y,jump,dive=hardware(self,i)
 	local press,divePress=self.press[i],self.divePress[i]
 	self.press[i],self.divePress[i]=false,false
 	-- PlayerInput queues Jump and Honk only. PlayerCamera compares

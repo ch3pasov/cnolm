@@ -66,7 +66,10 @@ local curtain=rect(gui,0,0,1,1,Color3.new())
 curtain.Name="Transition"
 curtain.ZIndex=6
 local waiting=label(curtain,"",.07,.46,.86,.075,white,mono)
-local sim,stage,party,starter,title,controls
+local sim,stage,party,starter,title,controls,online
+local function linked()
+	return online and online.id and online
+end
 local front,campaign,drawRace,departed
 local screens={}
 local function releaseRoom(room)
@@ -143,6 +146,7 @@ local function discardLounge()
 end
 local function home()
 	if busy then return end
+	if linked() then online:fault() return end
 	busy=true
 	local fromTrack=road~=nil
 	controls:stop()
@@ -190,6 +194,7 @@ local function build(level,n)
 		road.label=Courses[level].label
 	end
 	road.options=title.settings
+	if linked() then road.edgeSeed=online.seed end
 	if road.shown then Art.refresh(road) end
 	Art.prepare(road,n)
 	local groups=Art.course(road)
@@ -197,8 +202,8 @@ local function build(level,n)
 	road.shown=true
 end
 local function match(level,n,saved,station)
-	local seed=Random.new():NextInteger(1,2147483646)
-	local animation,random=Sim.animation(seed,time(),station)
+	local seed=if linked() then online.seed else Random.new():NextInteger(1,2147483646)
+	local animation,random=Sim.animation(seed,if linked() then 0 else time(),station)
 	return Sim.new(road,n,level==0,title.settings.hints,saved,animation),random
 end
 -- The first rider can be moving before the second has boarded. Run the
@@ -243,6 +248,7 @@ local function loadStage(level,n,device,saved,entry)
 	local ok,err=pcall(build,level,n)
 	if not ok then
 		warn("CNOLM | Level "..level.." failed",err)
+		if linked() then busy=false error(err) end
 		waiting.Text="CANNOT LOAD  /  "..Courses[level].label
 		waiting.TextColor3=pink
 		task.delay(2,function() busy=false home() end)
@@ -299,14 +305,15 @@ local function openRoom(scene,level,n,device,ids,saved,charge)
 		end}
 	end
 	film:set(title.settings.vhs and (course~=nil or scene=="Lounge"))
-	local loungeSeed=if scene=="Lounge" then Random.new():NextInteger(1,2147483646) else nil
+	local loungeSeed=if linked() then online.seed elseif scene=="Lounge" then Random.new():NextInteger(1,2147483646) else nil
 	local job=lounge
 	lounge=nil
-	local ok,obj=pcall(StoryPlayer.new,gui,controls,title.settings,scene,level,n,device,ids,saved,course,loungeSeed,job)
+	local ok,obj=pcall(StoryPlayer.new,gui,controls,title.settings,scene,level,n,device,ids,saved,course,loungeSeed,job,linked())
 	if not ok then
 		busy=false
 		warn("CNOLM | Scene unavailable",scene,obj)
 		if course then clearViews() Art.unload() road=nil end
+		if linked() then error(obj) end
 		home()
 		return
 	end
@@ -346,6 +353,11 @@ local function resume()
 end
 pause=function()
 	if busy or title.visible or (not front and (not sim or sim.phase~="race")) then return end
+	if linked() then
+		if front then front.next=nil end
+		online:pause()
+		return
+	end
 	busy=true
 	controls:stop()
 	if front then
@@ -373,6 +385,7 @@ local function leaveRoom(where)
 	local state=front.state
 	local ids,slots=state:party()
 	if state.done=="Race" and front.station then
+		if linked() then online:riding((slots[1] or 0)*10+(slots[2] or 0)) end
 		-- No allocation, cancellation, fresh input model or curtain here.
 		-- The chase camera is already running and the previous two poses
 		-- are still available for interpolation, even below 60 fps.
@@ -386,6 +399,7 @@ local function leaveRoom(where)
 		setPhase("Race")
 		drawRace(0)
 		return
+	elseif where=="Station" and linked() then online:boundary("station",ids[1]*10+ids[2])
 	elseif where=="Station" then openRoom("Station",stage,state.count,starter,ids,front.save,front.charge)
 	else
 		local entry={ids=ids,meta=state.meta,charge=front.charge}
@@ -398,6 +412,10 @@ local function retry()
 end
 reset.Event:Connect(function()
 	if busy or title.visible then return end
+	if linked() then
+		if not sim or sim.phase=="race" or sim.phase=="lost" then online:reset() end
+		return
+	end
 	if sim and (sim.phase=="race" or sim.phase=="lost") then retry()
 	elseif front then
 		local st=front.state
@@ -408,7 +426,7 @@ reset.Event:Connect(function()
 		end
 	end
 end)
-local function advance()
+local function advance(immediate)
 	if not sim or busy or sim.transitioning then return end
 	sim.transitioning=true
 	if stage==#Courses then
@@ -418,14 +436,20 @@ local function advance()
 	elseif campaign then
 		local charge={}
 		for i,p in sim.players do charge[i]=p.charge end
-		task.defer(openRoom,"Station",stage+1,party,starter,campaign,sim:carry(),charge)
+		if immediate then openRoom("Station",stage+1,party,starter,campaign,sim:carry(),charge)
+		else task.defer(openRoom,"Station",stage+1,party,starter,campaign,sim:carry(),charge) end
 	else task.defer(loadStage,stage+1,party,starter,sim:carry()) end
 end
 local function key(name,pad)
 	if busy then return end
+	if online and online:key(name) then return end
 	if title.visible then title:key(name,pad) return end
 	if front then front:key(name,pad) return end
 	if not sim then return end
+	if linked() then
+		if name=="Return" and sim.phase=="lost" and sim:resultReady() then online:result() end
+		return
+	end
 	if name=="R" or name=="ButtonR1" then retry()
 	elseif name=="M" or name=="ButtonB" then
 		if sim.phase=="race" then pause() elseif not sim.transitioning then home() end
@@ -436,6 +460,45 @@ local function key(name,pad)
 end
 controls=Controls.new(gui,key)
 title=Title.new(gui,controls,selectRun,configure)
+local connection=race:FindFirstChild("CoopClient")
+if connection and not race:GetAttribute("Compact") then
+	-- Reuse the cabinet's builders. The relay orders a scene change only
+	-- once both players have reached the same edge on the same tick.
+	local hooks={}
+	function hooks.load(scene,level)
+		bg.Visible=true
+		if scene=="Lounge" then
+			selectRun(level,2)
+			return front:prepareOnlineCast()
+		elseif scene=="Station" then
+			openRoom("Station",level,2,starter,front.state:party(),front.save,front.charge)
+		elseif scene=="Next" then
+			assert(sim and stage+1==level and campaign)
+			advance(true)
+		elseif scene=="Race" then
+			assert(sim and stage==level)
+			retry()
+		end
+	end
+	function hooks.cast(fourth)
+		if front then front:confirmOnlineCast(fourth) end
+	end
+	function hooks.pause()
+		tools.Visible=false
+		phonePress.Visible=false
+		if front then front.next=nil end
+		Audio.pause()
+	end
+	function hooks.resume()
+		controls:resume(front and front.state)
+		detail:restart()
+	end
+	function hooks.finish(finale)
+		busy=false
+		if finale then advance() else home() end
+	end
+	online=require(connection).new(gui,title,controls,hooks)
+end
 -- A thumb held on A or the stick before the result appeared must lift
 -- first. Never carry the release of an earlier gesture into this action.
 local taps=setmetatable({},{__mode="k"})
@@ -445,6 +508,10 @@ local function resultPress(input)
 	if touch and taps[input]~=sim then return end
 	taps[input]=nil
 	if not sim:resultReady(touch) then return end
+	if linked() then
+		if sim.phase=="lost" or sim.winner==online.seat then online:result() end
+		return
+	end
 	if sim.phase=="lost" then retry() else sim:continueRace(sim.winner,touch) end
 end
 for _,target in {again,phonePress} do
@@ -459,12 +526,31 @@ drawRace=function(dt)
 	local mobile=input==Enum.PreferredInput.Touch
 	local pad=input==Enum.PreferredInput.Gamepad
 	local bounds=bg.AbsoluteSize
-	acc+=math.min(dt,.16)
-	while acc>=Sim.dt do
-		acc-=Sim.dt
-		local inputs={controls.model:read(1),controls.model:read(2)}
+	local link=linked()
+	if link then acc=link:remainder() else acc+=math.min(dt,.16) end
+	while (if link then dt>0 and link:pending() else acc>=Sim.dt) do
+		if not link then acc-=Sim.dt end
+		local inputs=if link then link:read() else {controls.model:read(1),controls.model:read(2)}
+		if link then
+			if sim.phase=="lost" and sim:resultReady() and
+				(inputs[1].press or inputs[2].press or inputs[1].result or inputs[2].result) then
+				link:boundary("retry",0)
+				return
+			elseif sim.phase=="won" and inputs[sim.winner].result then
+				sim:continueRace(sim.winner,true)
+			end
+		end
 		sim:tick(inputs)
 		motion(sim,inputs)
+		if link then
+			if sim.phase=="menu" then link:boundary("title",0) return end
+			if (stage==#Courses and sim.phase=="won") or (sim.phase=="advance" and sim.departure+1e-6>=Finish.seconds) then
+				local a,b=sim.players[1],sim.players[2]
+				local score=(((a.points*1000+b.points)*10+a.lives)*10+b.lives)*2+sim.winner-1
+				link:boundary("advance",score)
+				return
+			end
+		end
 	end
 	-- Keep the tunnel until both riders are well beyond its camera volume.
 	if departed and sim.time>=departed.releaseAt then
@@ -482,9 +568,11 @@ drawRace=function(dt)
 	local phone=sim.winner and screens[sim.winner].finish.enabled
 	-- StickyHeart goes straight into the ending, including a retry.
 	-- Defer release of the race until the final simulation tick returns.
-	if stage==#Courses and sim.phase=="won" then advance() return end
-	if sim.phase=="advance" and (not phone or sim.departure+1e-6>=Finish.seconds) then advance() return
-	elseif sim.phase=="menu" then home() return end
+	if not link then
+		if stage==#Courses and sim.phase=="won" then advance() return end
+		if sim.phase=="advance" and (not phone or sim.departure+1e-6>=Finish.seconds) then advance() return
+		elseif sim.phase=="menu" then home() return end
+	end
 	Audio.update(sim,false)
 	local touchView=mobile or next(controls.fingers)~=nil
 	controls:showTouch(touchView,sim.phase=="race")
@@ -506,7 +594,10 @@ drawRace=function(dt)
 	film:draw(sim,nil,screens)
 	local rip=sim.phase=="lost" and screens[1].fx and screens[1].fx.hud.ending~=nil
 	tools.Visible=mobile and sim.phase=="race"
-	local ready=sim:resultReady(mobile)
+	local ready=sim:resultReady(mobile) and (not link or not sim.winner or sim.winner==link.seat)
+	if link then
+		link.menu:winner(if sim.phase=="won" and sim.winner~=link.seat then sim.winner else nil)
+	end
 	phonePress.Visible=ready and (mobile or phone==true or rip==true)
 	phonePress.Size=if mobile then S(1,1) elseif rip then S(1,.87) else S(.58,.72)
 	whiteout.Visible=phone==true and sim.phase=="advance" and sim.departure>=1.8
@@ -555,6 +646,7 @@ end
 Run.PreRender:Connect(function(dt)
 	if workspace.CurrentCamera then workspace.CurrentCamera.CameraType=Enum.CameraType.Scriptable end
 	if busy then return end
+	if online and online:step(dt) then return end
 	if title.visible then
 		title:step(dt)
 		if title.visible and title.clock>=title.fade then Audio.title(title.onResume~=nil) end

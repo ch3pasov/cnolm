@@ -86,7 +86,10 @@ def read_snapshot(raw, commit):
         require(result.pop(path) == (ROOT/path).read_bytes(), f"Project inputs changed. Review {path} locally.")
     for path, data in result.items():
         review(path, data, rules)
-    require({"src/Ride.client.luau", "src/LocalArcade.server.luau", "src/Race/Simulation.luau"}
+    require({"src/Ride.client.luau", "src/LocalArcade.server.luau", "src/Race/Simulation.luau",
+             "src/Race/CoopClient.luau", "src/Race/CoopMenu.luau", "src/Race/CoopStream.luau",
+             "src/Online/Server.luau", "src/Online/Router.luau", "src/Online/Relay.luau",
+             "src/Online/Matchmaking.luau"}
             .issubset(result) and len(result) >= 150, "Incomplete game source")
     content_lock(result)
     return result

@@ -49,6 +49,16 @@ New files require an explicit path in [the allowlist](../.gitignore). Stage only
 | Music and sound | [SoundMix](../src/Race/SoundMix.luau), [Audio IDs](../src/Race/AudioIds.luau) |
 | Loading and content checks | [Server](../delivery/Load.server.luau), [client gate](../delivery/Gate.luau), [opening](../src/Race/FirstPlay.luau) |
 
+## Online co-op
+
+The full build uses two seats. Set the start place's maximum player count to **2** when enabling co-op. The code deployment leaves that setting alone. A one-seat server hides the online button. Solo and desktop local play remain separate, and turning on Vanilla Game hides online play.
+
+In Studio, open the full campaign, start **Server & Clients** with two clients and try **Quick Match** from both title screens. The other path is **Invite a Friend** on one client, then **Join Friend** on the other. Studio uses a local queue and sends no invitations. Verify that one input never moves both riders, each player can choose a different character, the first player can board early, and leaving returns the other player to the title.
+
+On Roblox, test with two accounts on different servers. The [server router](../src/Online/Router.luau) pairs local players directly and uses short-lived MemoryStore tickets and a reserved server for remote pairs. Test native invitation delivery, privacy restrictions and failed transfers on Roblox. The first seat's outfit occupies the shared fourth slot only when both clients can load it. If either has the tutorial enabled the pair starts there.
+
+The [relay](../src/Online/Relay.luau) sends both seats' inputs on one clock. Each device runs the same two-player simulation. Both must agree before changing scenes. A disconnect or disagreement ends the shared run. Run `lune run tests/coop` and `lune run tests/coop_link` for offline checks.
+
 ## Local campaign
 
 The complete build uses 934 inputs listed in the [content lock](../ci/content.lock.json). Supply a matching full standalone Roblox place from an earlier build or a prepared local `src/Race` data directory. The Windows archive, a practice build and a code-only Actions artifact cannot supply those inputs.

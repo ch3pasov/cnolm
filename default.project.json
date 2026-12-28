@@ -4,7 +4,10 @@
     "$className":"DataModel",
     "Workspace":{"$properties":{"StreamingEnabled":false}},
     "ReplicatedStorage":{"Race":{"$path":"src/Race"}},
-    "ServerScriptService":{"LocalArcade":{"$path":"src/LocalArcade.server.luau"}},
+    "ServerScriptService":{
+      "LocalArcade":{"$path":"src/LocalArcade.server.luau"},
+      "Online":{"$path":"src/Online"}
+    },
     "StarterPlayer":{"StarterPlayerScripts":{"Ride":{"$path":"src/Ride.client.luau"}}}
   }
 }

@@ -83,6 +83,8 @@
 !/tests/
 /tests/*
 !/tests/controls.luau
+!/tests/coop.luau
+!/tests/coop_link.luau
 !/tests/frustum.luau
 !/tests/mobile.luau
 !/tests/phone_ui.luau
@@ -112,6 +114,12 @@
 /src/*
 !/src/LocalArcade.server.luau
 !/src/Ride.client.luau
+!/src/Online/
+/src/Online/*
+!/src/Online/Matchmaking.luau
+!/src/Online/Relay.luau
+!/src/Online/Router.luau
+!/src/Online/Server.luau
 !/src/Race/
 /src/Race/*
 !/src/Race/Arrangement.luau
@@ -145,6 +153,9 @@
 !/src/Race/Contact.luau
 !/src/Race/ContinueView.luau
 !/src/Race/Controls.luau
+!/src/Race/CoopClient.luau
+!/src/Race/CoopMenu.luau
+!/src/Race/CoopStream.luau
 !/src/Race/Cool.luau
 !/src/Race/Costume.luau
 !/src/Race/CounterLight.luau

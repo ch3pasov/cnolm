@@ -51,7 +51,7 @@ def review(name, raw, allow):
     require(name.endswith((".py", ".luau", ".json", ".toml", ".md", ".yml"))
             or name in (".gitignore", ".gitattributes"), f"Not a source file: {name}")
     if name.startswith("src/"):
-        require(re.fullmatch(r"src/(Race/\w+|Ride\.client|LocalArcade\.server)\.luau", name), name)
+        require(re.fullmatch(r"src/((Race|Online)/\w+|Ride\.client|LocalArcade\.server)\.luau", name), name)
         stem = Path(name).stem
         require(stem not in RESERVED and not stem.endswith("Data"), f"Generated content: {name}")
     content = raw.decode("utf-8")
@@ -107,7 +107,8 @@ def check():
     run("lune", "run", "ci/compile", *[n for n in paths if n.endswith(".luau")])
     run("lune", "run", "ci/model_test")
     run("lune", "run", "ci/client_test")
-    for suite in ("controls", "frustum", "mobile", "phone_ui", "wardrobe", "grip_rows", "signal_assets"):
+    for suite in ("controls", "frustum", "mobile", "phone_ui", "wardrobe", "grip_rows", "signal_assets",
+                  "coop", "coop_link"):
         run("lune", "run", "tests/" + suite)
 
 

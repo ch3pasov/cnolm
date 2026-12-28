@@ -1,0 +1,266 @@
+-- All asynchronous work is attached to one server-owned ticket. Finishing
+-- an old request after Cancel, a character reset or a teleport is harmless.
+local Pool=if game then require(script.Parent.Matchmaking) else require("./Matchmaking")
+local Relay=if game then require(script.Parent.Relay) else require("./Relay")
+local Router={version=1}
+Router.__index=Router
+
+function Router.new(io,stream,final)
+	return setmetatable({io=io,stream=stream,final=final,players={},games={},serial=0,clock=0},Router)
+end
+function Router:active(p,t)
+	local state=self.players[p]
+	return state and state.ticket==t
+end
+
+function Router:offer(p,id,host)
+	local io=self.io
+	local state=self.players[p]
+	if not state or state.ticket or state.game or state.travel or state.arrival or p.UserId==host then return end
+	io.spawn(function()
+		local ok,friend=pcall(io.friend,p,host)
+		if not ok or not friend or state~=self.players[p] or state.ticket or state.game
+			or state.travel or state.arrival then return end
+		state.offer={id=id,host=host}
+		io.send(p,"offer")
+	end)
+end
+
+function Router:connect(p,arrival,invite)
+	if self.players[p] then return end
+	local io=self.io
+	local state={credit=90,last=self.clock,nextSearch=0,arrival=arrival}
+	self.players[p]=state
+	io.send(p,"hello",io.enabled,io.studio,not not arrival)
+	if not io.enabled then return end
+	if arrival then
+		state.timeout=self.clock+105
+		for other,s in self.players do
+			local q=s.arrival
+			if other~=p and q and q.pair==arrival.pair and q.a==arrival.a and q.b==arrival.b
+				and q.training==arrival.training and other.UserId~=p.UserId then
+				if p.UserId==q.a then self:pair(p,other,q.training)
+				else self:pair(other,p,q.training) end
+				break
+			end
+		end
+		return
+	end
+	if invite then
+		io.spawn(function()
+			local ok,rows=pcall(io.read,"invite-"..invite)
+			local row=ok and rows and rows[invite]
+			if row and row.expires>io.now() and not row.b and self.players[p]==state then
+				self:offer(p,invite,row.a)
+			elseif self.players[p]==state and not state.ticket and not state.game then
+				io.send(p,"expired")
+			end
+		end)
+		return
+	end
+	for other,s in self.players do
+		if s.ticket and s.ticket.kind=="host" and s.ticket.open then
+			self:offer(p,s.ticket.id,other.UserId)
+		end
+	end
+end
+
+function Router:pair(a,b,training)
+	local left,right=self.players[a],self.players[b]
+	if not left or not right or left.game or right.game or a==b then return end
+	self.serial+=1
+	local serial=self.serial
+	local io=self.io
+	local seats={a,b}
+	local function fire(i,op,...)
+		io.send(seats[i],op,serial,...)
+	end
+	local link=Relay.new(self.stream,fire,io.seed,training,self.final)
+	self.games[link]=seats
+	for i,player in seats do
+		local state=self.players[player]
+		state.ticket,state.offer,state.arrival,state.timeout=nil,nil,nil,nil
+		state.game,state.seat,state.serial=link,i,serial
+		fire(i,"pair",i,seats[3-i].UserId)
+	end
+	link:load("Lounge")
+end
+function Router:finish(link)
+	local seats=self.games[link]
+	if not seats then return end
+	for _,p in seats do
+		local s=self.players[p]
+		if s and s.game==link then s.game,s.seat,s.serial=nil,nil,nil end
+	end
+	self.games[link]=nil
+end
+function Router:remove(ticket)
+	local io=self.io
+	io.spawn(function()
+		pcall(io.update,Pool.key(ticket),function(rows)
+			return Pool.remove(rows,ticket,io.now())
+		end)
+	end)
+end
+function Router:cancel(p,reason)
+	local s=self.players[p]
+	if not s then return end
+	if s.ticket then
+		local ticket=s.ticket
+		s.ticket=nil
+		self:remove(ticket)
+		for other,state in self.players do
+			if state.offer and state.offer.id==ticket.id then
+				state.offer=nil
+				self.io.send(other,"withdraw")
+			end
+		end
+	end
+	s.arrival,s.timeout=nil,nil
+	if reason then self.io.send(p,"error",reason) end
+end
+function Router:disconnect(p)
+	local s=self.players[p]
+	if not s then return end
+	if s.game then
+		s.game:stop("left",s.seat)
+		self:finish(s.game)
+	end
+	self:cancel(p)
+	self.players[p]=nil
+end
+
+function Router:failed(p,trip)
+	local s=self.players[p]
+	if not s or not trip or s.travel~=trip then return end
+	if trip.tries<2 then
+		trip.retry=self.clock+2
+	else
+		s.travel=nil
+		self.io.send(p,"error","travel")
+	end
+end
+function Router:travel(p,trip)
+	local io=self.io
+	trip.tries+=1
+	trip.retry=nil
+	trip.deadline=self.clock+35
+	io.spawn(function()
+		if not self.players[p] or self.players[p].travel~=trip then return end
+		local ok=pcall(io.teleport,p,trip)
+		if not ok then self:failed(p,trip) end
+	end)
+end
+function Router:route(p,request,row)
+	local s=self.players[p]
+	if row.localPair then
+		for other,state in self.players do
+			local t=state.ticket
+			if other~=p and t and Pool.find({row},t) then
+				self:remove(if t.id==row.id then t else request)
+				if row.a==p.UserId then self:pair(p,other,row.tutorial or row.secondTutorial)
+				else self:pair(other,p,row.tutorial or row.secondTutorial) end
+				return
+			end
+		end
+		self:cancel(p,"expired")
+	elseif row.committed then
+		s.ticket=nil
+		s.travel={info=Pool.destination(row,self.io.now(),Router.version),tries=0}
+		self.io.send(p,"travel")
+		self:travel(p,s.travel)
+	end
+end
+
+function Router:poll(p,t)
+	local io=self.io
+	t.busy=true
+	io.spawn(function()
+		local ok,rows=pcall(io.update,Pool.key(t),function(old)
+			if not self:active(p,t) then return Pool.remove(old,t,io.now()) end
+			return Pool.step(old,t,io.now())
+		end)
+		if not self:active(p,t) then
+			-- A successful, already paired local claim needs no further
+			-- cleanup. A cancellation racing the write may need a second one.
+			if ok and Pool.find(rows,t) then self:remove(t) end
+			return
+		end
+		t.busy=false
+		t.poll=self.clock+(if t.kind=="host" then 3 else 2)
+		if not ok then
+			t.errors+=1
+			if t.errors>=3 then self:cancel(p,"unavailable") end
+			return
+		end
+		t.errors=0
+		local row=Pool.find(rows,t)
+		if not row then
+			self:cancel(p,if t.kind=="join" then "expired" else "busy")
+		elseif row.b then
+			self:route(p,t,row)
+		elseif t.kind=="host" and not t.open then
+			t.open=true
+			io.send(p,"invite",t.id)
+			-- Friends already in this server need no trip through the app.
+			for other in self.players do self:offer(other,t.id,p.UserId) end
+		end
+	end)
+end
+function Router:search(p,s,kind,training)
+	if not self.io.enabled or s.ticket or s.game or s.travel or s.arrival then return end
+	if kind~="host" and kind~="quick" and kind~="join" then return end
+	if kind=="join" and not s.offer then self.io.send(p,"error","expired") return end
+	if self.clock<s.nextSearch then self.io.send(p,"error","busy") return end
+	s.nextSearch=self.clock+1
+	local t={kind=kind,tutorial=training==true,job=self.io.job,user=p.UserId,id=self.io.guid(),
+		poll=0,errors=0,deadline=self.clock+180}
+	if kind=="join" then
+		t.invite,t.host=s.offer.id,s.offer.host
+	end
+	s.ticket,s.offer=t,nil
+	self.io.send(p,"searching",kind)
+	self:poll(p,t)
+end
+
+-- A player is the identity supplied by OnServerEvent. No request takes a
+-- Player, seat number or other person's token as an argument.
+function Router:receive(p,op,a,b,c,d,e)
+	local s=self.players[p]
+	if not s or type(op)~="string" or #op>12 then return end
+	s.credit=math.min(90,s.credit+(self.clock-s.last)*90)
+	s.last=self.clock
+	if s.credit<1 then return end
+	s.credit-=1
+	if op=="search" then self:search(p,s,a,b)
+	elseif op=="cancel" and not s.game and not s.travel then self:cancel(p)
+	elseif s.game and a==s.serial then
+		local link=s.game
+		if op=="leave" then link:stop("left",s.seat)
+		elseif op=="fault" then link:stop("sync")
+		else link:command(s.seat,op,b,c,d,e) end
+		if link.phase=="end" then self:finish(link) end
+	end
+end
+function Router:step(dt)
+	self.clock+=dt
+	for p,s in self.players do
+		local t=s.ticket
+		local travel=s.travel
+		if t then
+			if self.clock>t.deadline then self:cancel(p,"timeout")
+			elseif not t.busy and self.clock>=t.poll then self:poll(p,t) end
+		elseif travel then
+			if travel.retry and self.clock>=travel.retry then self:travel(p,travel)
+			elseif self.clock>=travel.deadline then
+				s.travel=nil
+				self.io.send(p,"error","travel")
+			end
+		elseif s.arrival and self.clock>=s.timeout then self:cancel(p,"timeout") end
+	end
+	for link in self.games do
+		link:step(dt)
+		if link.phase=="end" then self:finish(link) end
+	end
+end
+return Router

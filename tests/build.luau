@@ -71,6 +71,13 @@ else
 	end
 end
 local player=place:GetService("StarterPlayer").StarterPlayerScripts.Ride
+local scripts=place:GetService("ServerScriptService")
+assert(scripts.LocalArcade.Source==fs.readFile("src/LocalArcade.server.luau"))
+assert(scripts.Online:IsA("Folder") and not race:FindFirstChild("Online"))
+for _,file in fs.readDir("src/Online") do
+	local name=assert(file:match("^([%w_]+)%.luau$"))
+	assert(scripts.Online[name]:IsA("ModuleScript") and scripts.Online[name].Source==fs.readFile("src/Online/"..file))
+end
 assert(not player.Source:find("LocalLab",1,true))
 assert(race:GetAttribute("NativeMix")==(if args[2]=="mix" then 3 else nil))
 assert(place:GetService("StarterPlayer").StarterPlayerScripts.Ride.Source==fs.readFile("src/Ride.client.luau"))

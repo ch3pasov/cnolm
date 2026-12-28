@@ -51,6 +51,12 @@ local function program(obj,kind,path)
 	seen[obj]=true
 end
 program(place:GetService("ServerScriptService").LocalArcade,"Script","src/LocalArcade.server.luau")
+local online=child(place:GetService("ServerScriptService"),"Online")
+assert(online.ClassName=="Folder")
+for _,file in fs.readDir("src/Online") do
+	local name=assert(file:match("^([%w_]+)%.luau$"))
+	program(child(online,name),"ModuleScript","src/Online/"..file)
+end
 program(place:GetService("StarterPlayer").StarterPlayerScripts.Ride,"LocalScript","src/Ride.client.luau")
 for _,file in fs.readDir("src/Race") do
 	local name=file:match("^([%w_]+)%.luau$")

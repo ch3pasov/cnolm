@@ -41,6 +41,7 @@ if linked then
 	assert(starter.Ride.ClassName=="LocalScript" and not starter.Ride.Disabled)
 	expected[starter.Ride]="Ride.client.luau"
 	modules(private.Race,"Race")
+	modules(server.Online,"Online")
 	local loader=server.Content
 	assert(loader.ClassName=="Folder" and loader.Load.ClassName=="Script" and not loader.Load.Disabled)
 	structure[loader]=true

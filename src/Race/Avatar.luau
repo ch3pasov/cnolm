@@ -4,7 +4,20 @@ local Players=game:GetService("Players")
 local Pose=require(script.Parent.R15Pose)
 local Avatar={}
 Avatar.__index=Avatar
-local template,parts,loading,retryAt,retryJoints
+-- A split-screen cabinet has one optional fourth guest. Online, the
+-- first seat owns that outfit on both machines. Keep the local template
+-- for returning to solo and discard late results from a departed pair.
+local personal={id=Players.LocalPlayer.UserId}
+local outfit=personal
+function Avatar.use(id)
+	id=id or personal.id
+	if outfit.id==id then return end
+	if outfit~=personal then
+		outfit.retired=true
+		if outfit.template then outfit.template:Destroy() end
+	end
+	outfit=if id==personal.id then personal else {id=id}
+end
 -- Modern packages can mount rig and accessory attachments below
 -- bones (for example, torso -> spine -> chest -> clavicle). Resolve
 -- their bind frames in the owning part, before resizing the model.
@@ -64,35 +77,38 @@ local function prepare(model,joints)
 	return dimensions
 end
 local function request(joints,retry)
-	if template or loading or (retryAt and os.clock()<retryAt) then return end
-	loading,retryJoints,retryAt=true,nil,nil
+	local job=outfit
+	if job.template or job.loading or (job.retryAt and os.clock()<job.retryAt) then return end
+	job.loading,job.retryJoints,job.retryAt=true,nil,nil
 	task.defer(function()
 		local model,desc
 		local ok,result=pcall(function()
-			desc=Players:GetHumanoidDescriptionFromUserIdAsync(Players.LocalPlayer.UserId)
+			desc=Players:GetHumanoidDescriptionFromUserIdAsync(job.id)
 			model=Players:CreateHumanoidModelFromDescriptionAsync(desc,Enum.HumanoidRigType.R15)
 			return prepare(model,joints)
 		end)
 		if desc then desc:Destroy() end
-		if ok then
-			template,parts=model,result
+		if job.retired then
+			if model then model:Destroy() end
+		elseif ok then
+			job.template,job.parts=model,result
 		else
 			if model then model:Destroy() end
 			-- One retry while the player is still in the picker. Later
 			-- attempts require opening a new lounge after the cooldown.
-			retryAt=os.clock()+(if retry then 20 else 5)
-			if not retry then retryJoints=joints end
+			job.retryAt=os.clock()+(if retry then 20 else 5)
+			if not retry then job.retryJoints=joints end
 			warn("CNOLM | Avatar unavailable, keeping the original cast",result)
 		end
-		loading=false
+		job.loading=false
 	end)
 end
 function Avatar.request(joints)
 	request(joints,false)
 end
 function Avatar.ready()
-	if retryJoints and os.clock()>=retryAt then request(retryJoints,true) end
-	return template~=nil
+	if outfit.retryJoints and os.clock()>=outfit.retryAt then request(outfit.retryJoints,true) end
+	return outfit.template~=nil
 end
 
 -- A separate intact Humanoid assembly per eye keeps clothing, layered
@@ -119,7 +135,7 @@ end
 function Avatar:copy()
 	local world=Instance.new("WorldModel")
 	world.Name="Guest4"
-	local model=template:Clone()
+	local model=self.template:Clone()
 	local pieces={}
 	for _,part in model:GetDescendants() do
 		if not part:IsA("BasePart") then continue end
@@ -142,7 +158,7 @@ function Avatar:copy()
 	return {world=world,model=model,scale=scale,k=1,pieces=pieces}
 end
 function Avatar.new(joints,parent)
-	local self=setmetatable({pose=Pose.new(parts,joints)},Avatar)
+	local self=setmetatable({pose=Pose.new(outfit.parts,joints),template=outfit.template},Avatar)
 	self.body=self:copy()
 	self.body.world.Parent=parent
 	return self

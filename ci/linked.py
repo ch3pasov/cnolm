@@ -112,7 +112,8 @@ def linked_files(paths, layout, entries, *, offline=False):
     tree["ReplicatedStorage"] = {"$className": "ReplicatedStorage"}
     tree["ServerStorage"] = {"Race": {"$path": "Race"}}
     tree["ServerScriptService"] = {
-        "LocalArcade": {"$path": "LocalArcade.server.luau"}, "Content": {"$path": "Server"}}
+        "LocalArcade": {"$path": "LocalArcade.server.luau"}, "Content": {"$path": "Server"},
+        "Online": {"$path": "Online"}}
     tree["StarterPlayer"]["StarterPlayerScripts"]["Ride"]["$path"] = "Ride.client.luau"
     staged["project.json"] = json.dumps(project, sort_keys=True).encode()
     return staged

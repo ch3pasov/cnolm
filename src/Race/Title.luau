@@ -47,6 +47,7 @@ local function resize(self,dim)
 	local scale=math.min(w/570,h/768)
 	local touch=UIS.PreferredInput==Enum.PreferredInput.Touch
 	self.touch=touch
+	self.centerY=if touch then .47 else .5
 	self.opts:layout(dim,touch or self.controls.model.handheld==true)
 	-- Leave the Roblox top bar clear on portrait phones.
 	self.newGame.Position=UDim2.new(1,-12,0,if w<420 then 64 else 12)
@@ -68,11 +69,19 @@ local function resize(self,dim)
 		place(self.optionArt,optionsY,226*zoom,60*zoom)
 		place(self.playButton,playY,hitW,hitH*.98)
 		place(self.optionsButton,optionsY,hitW,hitH*.98)
+		local onlineY=optionsY+hitH*.99
+		place(self.onlineButton,onlineY,hitW,hitH*.98)
+		self.onlineFace.Size=O(168*zoom,47*zoom)
+		if self:hasOnline() then
+			self.centerY=math.min(.47,.966-(onlineY+.49*hitH-384)*scale/math.max(h,1))
+		end
 	else
 		self.playArt.Position,self.playArt.Size=O(399,519),O(226,85)
 		self.optionArt.Position,self.optionArt.Size=O(399,604),O(226,54)
 		self.playButton.Position,self.playButton.Size=O(429,529),O(168,66)
 		self.optionsButton.Position,self.optionsButton.Size=O(429,603),O(168,40)
+		self.onlineButton.Position,self.onlineButton.Size=O(429,653),O(168,42)
+		self.onlineFace.Size=O(168,42)
 	end
 	local tiled=if aspect<1.54 then {"classic",1024,768}
 		elseif aspect<2.08 then {"back",1280,720} else {"wide",1360,560}
@@ -118,8 +127,23 @@ function Title:highlight(button,pointer)
 	self.selected=button
 	self.outline[1].Enabled=button==1 and not pointer
 	self.outline[2].Enabled=button==2 and not pointer
-	self.outline[3].Enabled=button==3 and not pointer
+	self.outline[3].Enabled=button==3 and not pointer and self.onResume~=nil
+	self.outline[4].Enabled=button==3 and not pointer and self:hasOnline()
 	self.hover=if pointer then button else nil
+end
+
+function Title:hasOnline()
+	return self.onCoop~=nil and not self.settings.vanilla and not self.onResume
+end
+function Title:online()
+	if self:hasOnline() and self.visible and not self.open and not self.starting and self.clock>=self.fade then
+		self:highlight(nil)
+		self.onCoop()
+	end
+end
+function Title:invite(value)
+	self.invited=value
+	self.setOnline(if value then "JOIN FRIEND" else "ONLINE CO-OP",self.font)
 end
 
 function Title:set(name,value)
@@ -149,6 +173,7 @@ function Title:opacity(main,panel)
 	end
 	self.resumeLabel.BackgroundTransparency=1-.94*main
 	self.newGame.Visible=self.onResume~=nil and not self.open and not self.starting and main>.95
+	self.onlineButton.Visible=self:hasOnline() and not self.open and not self.starting and main>.95
 	for _,stroke in self.outline do stroke.Transparency=1-.84*main end
 	self.opts.root.GroupTransparency=1-panel
 end
@@ -165,6 +190,7 @@ function Title:options(value,pad)
 		self.opts:open(self.font,pad)
 	else
 		self.opts:blur()
+		self:layout()
 		self:highlight(if pad then 2 else nil)
 	end
 	self.cross={age=0,main=self.mainAlpha,panel=self.panelAlpha}
@@ -190,12 +216,13 @@ function Title:key(key,pad)
 	local group,binding=self.controls.model:find(key)
 	if self.onResume and (key=="M" or key=="ButtonB") then self:play(pad)
 	elseif key=="Down" or key=="DPadDown" or key=="Up" or key=="DPadUp" or key=="Tab" then
-		local count=if self.onResume then 3 else 2
+		local count=if self.onResume or self:hasOnline() then 3 else 2
 		local step=if key=="Up" or key=="DPadUp" then -1 else 1
 		self:highlight(1+((self.selected or 1)-1+step)%count)
 	elseif key=="O" or key=="ButtonSelect" then self:options(true,pad)
 	elseif key=="Return" or key=="Space" or key=="ButtonA" or key=="ButtonStart" or binding==5 then
 		if self.selected==3 and self.onResume then self.confirmNew()
+		elseif self.selected==3 and self:hasOnline() then self:online()
 		elseif self.selected==2 then self:options(true,pad)
 		else self:play(pad or group) end
 	elseif pad and (key=="ButtonB" or key=="ButtonX" or key=="ButtonY") then
@@ -223,6 +250,7 @@ function Title:load()
 	bind(self.shade,self.shadeImage)
 	resize(self,self.root.AbsoluteSize)
 	self.font=self.media:load("font",512,288)
+	self:invite(self.invited)
 	if self.onResume then
 		self.setResume("RESUME",self.font)
 		self.setFresh(self.newGame.Text,self.font)
@@ -247,6 +275,7 @@ function Title:unload()
 	self.opts:close()
 	self.setResume("",nil)
 	self.setFresh("",nil)
+	self.setOnline(if self.invited then "JOIN FRIEND" else "ONLINE CO-OP",nil)
 	self.resumeLabel.TextTransparency=1-self.mainAlpha
 	self.newGame.TextTransparency=0
 	self.shadeImage,self.shadeBuffer,self.field,self.lastLight=nil,nil,nil,nil
@@ -345,7 +374,7 @@ function Title:step(dt)
 	if frame~=self.last then self:frame(frame) end
 	-- Subtle field drift. Disable the animated portion for the clean option.
 	local drift=if self.settings.vhs then math.sin(self.clock*2)*.7+math.sin(self.clock*31)*.24 else 0
-	self.center.Position=UDim2.new(.5,drift,if touch then .47 else .5,0)
+	self.center.Position=UDim2.new(.5,drift,self.centerY,0)
 	self.orbit.Position=self.center.Position
 end
 
@@ -402,7 +431,24 @@ function Title.new(gui,controls,onPlay,onSetting)
 	end,function()
 		if self.onResume then self:play(nil,true) end
 	end)
-	self.outline={focus(play),focus(options),focus(fresh)}
+	-- A third plate below Options uses the same glyph sheet and hit
+	-- regions. The original two-button layout returns in Vanilla Game.
+	local online=tap(main,"OnlineCoop",429,653,168,42,function() self:online() end)
+	online.Visible=false
+	local face=ui("Frame",online,{Name="Plate",Size=O(168,42),Position=S(.5,.5),AnchorPoint=V(.5,.5),
+		BackgroundColor3=rgb(161,251,79),BorderSizePixel=0})
+	ui("UICorner",face,{CornerRadius=UDim.new(0,4)})
+	ui("UIStroke",face,{Color=rgb(44,20,41),Thickness=1.5})
+	self.onlineButton,self.onlineFace=online,face
+	self.setOnline=VCR.line(rect(face,.03,.08,.94,.84,black,1),"ONLINE CO-OP",rgb(32,13,35))
+	online.MouseEnter:Connect(function()
+		if not self.touch and not self.open then self:highlight(3,true) face.BackgroundColor3=cream end
+	end)
+	online.MouseLeave:Connect(function()
+		if self.hover==3 then self:highlight(nil) end
+		face.BackgroundColor3=rgb(161,251,79)
+	end)
+	self.outline={focus(play),focus(options),focus(fresh),focus(online)}
 	self.keys={self.playArt,self.optionArt}
 	for i,b in {play,options} do
 		b.MouseEnter:Connect(function()

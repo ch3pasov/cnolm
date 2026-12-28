@@ -27,7 +27,7 @@ local function prepare(root,state,controls,settings,callback,save)
 	return view
 end
 local function canJoin(self)
-	return self.state.scene=="Lounge" and self.state.count==1 and not self.controls.model.handheld
+	return not self.online and self.state.scene=="Lounge" and self.state.count==1 and not self.controls.model.handheld
 		and UIS.PreferredInput~=Enum.PreferredInput.Touch and not next(self.controls.fingers)
 end
 function Player:command(name,slot)
@@ -41,7 +41,9 @@ function Player:command(name,slot)
 	if s.scene=="Intro" then
 		if name=="Use" then s:advanceCard() end
 	elseif name=="Menu" then self.next="Pause"
-	elseif name=="Use" then self.pulses[slot]=true
+	elseif name=="Use" then
+		if not self.online then self.pulses[slot]=true
+		elseif slot==self.online.seat then self.online:pulse() end
 	elseif name=="Join" and canJoin(self) then self.add=true end
 end
 local function create(parent,controls,settings,room,level,n,device,ids,saved)
@@ -96,7 +98,7 @@ local function take(job,parent,controls,settings,level,device)
 	self.view.hud.hints=settings.hints
 	return self
 end
-function Player.new(parent,controls,settings,room,level,n,device,ids,saved,course,loungeSeed,job)
+function Player.new(parent,controls,settings,room,level,n,device,ids,saved,course,loungeSeed,job,online)
 	local self
 	if job then
 		if room=="Lounge" and n==1 and not (ids or saved or course) then
@@ -106,6 +108,8 @@ function Player.new(parent,controls,settings,room,level,n,device,ids,saved,cours
 	end
 	self=self or create(parent,controls,settings,room,level,n,device,ids,saved)
 	local state=self.state
+	self.online=online
+	state.online=online~=nil
 	if course then state.shared=true
 	elseif room=="Station" then Local.prepare(nil,true)
 	elseif room=="Lounge" or room=="Finale" then Local.release() end
@@ -115,7 +119,7 @@ function Player.new(parent,controls,settings,room,level,n,device,ids,saved,cours
 		if not ok then self.view:destroy() error(bar) end
 		self.bar=bar
 		self.vanilla=settings.vanilla
-		self.awaitAvatar=not settings.vanilla
+		self.awaitAvatar=not online and not settings.vanilla
 	end
 	if course then
 		-- Finish the largest transient avatar builders before mounting
@@ -174,10 +178,24 @@ end
 local function addAvatar(self)
 	local portrait
 	for _,unit in self.view.units do portrait=unit.scene:addAvatar() end
-	self.bar:addAvatar(portrait)
+	self.bar:addAvatar(if self.online then nil else portrait)
 end
 local function clearAvatar(self)
 	for _,unit in self.view.units do unit.scene:removeAvatar() end
+end
+-- Freeze the cast before the first shared tick. Both displays have to
+-- be able to dress guest four. A late outfit cannot change the swipe order.
+function Player:prepareOnlineCast()
+	if not self.online or not self.bar then return false end
+	local untilTime=os.clock()+3
+	while not Avatar.ready() and os.clock()<untilTime do task.wait(.1) end
+	if not Avatar.ready() then return false end
+	local ok=pcall(addAvatar,self)
+	if not ok then clearAvatar(self) end
+	return ok
+end
+function Player:confirmOnlineCast(fourth)
+	if self.bar and not fourth and self.bar:removeAvatar() then clearAvatar(self) end
 end
 local function updateCast(self)
 	self.vanilla=self.settings.vanilla
@@ -219,31 +237,39 @@ function Player:step(dt)
 	local pad=not touch and (controls.usingPad or UIS.PreferredInput==Enum.PreferredInput.Gamepad)
 	local dim=if self.station then self.course.container.AbsoluteSize else self.parent.AbsoluteSize
 	local aspect=math.max(1,dim.X)/math.max(1,dim.Y*.9)
-	if self.bar then
+	if self.online then
+		-- The walking basis is camera-relative. Keep it identical on a
+		-- portrait phone and a widescreen desktop with different graphics.
+		aspect=16/9
+		state.aspect,state.monitor=aspect,aspect
+	elseif self.bar then
 		local box=self.view.set.AbsoluteSize
 		state.aspect=math.clamp(if box.Y>0 then box.X/box.Y else aspect,.75,16/9)
 		local monitor=self.view.root.AbsoluteSize
 		state.monitor=monitor.X/math.max(1,monitor.Y)
 	end
 	dt=math.min(.16,dt)
-	self.acc+=dt
-	while self.acc+1e-8>=Story.step do
-		self.acc=math.max(0,self.acc-Story.step)
+	if self.online then self.acc=self.online:remainder()
+	else self.acc+=dt end
+	while (if self.online then dt>0 and self.online:pending() else self.acc+1e-8>=Story.step) do
+		if not self.online then self.acc=math.max(0,self.acc-Story.step) end
 		if state.scene=="Finale" then
 			state:tick()
 			continue
 		end
-		local inputs={}
-		for i,p in state.actors do
-			local u=controls.model:read(i)
-			if self.pulses[i] then
-				u.press=true
-				self.pulses[i]=nil
+		local inputs=if self.online then self.online:read() else {}
+		if not self.online then
+			for i,p in state.actors do
+				local u=controls.model:read(i)
+				if self.pulses[i] then
+					u.press=true
+					self.pulses[i]=nil
+				end
+				inputs[i]=u
 			end
-			inputs[i]=u
 		end
 		state:tick(inputs)
-		if self.station and self.station:tick(inputs,aspect,touch) then
+		if self.station and self.station:tick(inputs,aspect,touch and not self.online) then
 			self.course.motion(self.course.sim,inputs)
 		end
 		if state.done then
