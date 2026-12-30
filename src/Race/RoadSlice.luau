@@ -67,21 +67,34 @@ end
 -- Read the final fixed topology once. Its IDs can be sparse, reordered
 -- and unrelated to the packed file. The positions are rigid but the
 -- light and the neutral shading normals change while the camera moves.
-function Slice.live(mesh,cull)
+function Slice.live(mesh,cull,seams)
 	local ids=mesh:GetVertices()
 	assert(#ids<=65536,"support vertex count")
 	local vertices,number,colors,normals=table.create(#ids),{},{},{}
-	for i,id in ids do
-		vertices[i],number[id]=mesh:GetPosition(id),i-1
-		colors[i]=assert(mesh:GetVertexColors(id)[1],"support color")
-		normals[i]=assert(mesh:GetVertexNormals(id)[1],"support normal")
+	if not seams then
+		for i,id in ids do
+			vertices[i],number[id]=mesh:GetPosition(id),i-1
+			colors[i]=assert(mesh:GetVertexColors(id)[1],"support color")
+			normals[i]=assert(mesh:GetVertexNormals(id)[1],"support normal")
+		end
 	end
 	local faces=mesh:GetFaces()
 	local raw=buffer.create(6*#faces)
 	for i,id in faces do
 		local corners=mesh:GetFaceVertices(id)
+		local tints=seams and mesh:GetFaceColors(id)
+		local directions=seams and mesh:GetFaceNormals(id)
 		for j=1,3 do
-			buffer.writeu16(raw,6*(i-1)+2*(j-1),number[corners[j]])
+			-- The pylon shares positions at hard edges. Its individual
+			-- colour handles retain the distinct normals on either side.
+			local key=if seams then tints[j] else corners[j]
+			if seams and not number[key] then
+				local n=#vertices+1
+				assert(n<=65536,"support corner count")
+				number[key]=n-1
+				vertices[n],colors[n],normals[n]=mesh:GetPosition(corners[j]),key,directions[j]
+			end
+			buffer.writeu16(raw,6*(i-1)+2*(j-1),number[key])
 		end
 	end
 	local blocks,groups=bounds(vertices,raw,0,#faces)

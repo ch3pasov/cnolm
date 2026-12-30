@@ -1,4 +1,5 @@
 local Display=require(script.Parent.Display)
+local Detail=require(script.Parent.Detail)
 local Lens=require(script.Parent.StoryCamera)
 local Scene=require(script.Parent.StoryScene)
 local Phone=require(script.Parent.ProfilePhone)
@@ -95,7 +96,7 @@ function View:resize(st,dim,touch)
 	end
 	return true
 end
-function View:step(st,acc,dt,touch,pad)
+function View:step(st,acc,dt,touch,pad,skipRoom)
 	local dim=self.root.AbsoluteSize
 	if dim.X<=1 or dim.Y<=1 then return end
 	local resized=self:resize(st,dim,touch)
@@ -136,8 +137,11 @@ function View:step(st,acc,dt,touch,pad)
 	self.due=if lane~=0 then 3-lane else nil
 	for i,v in self.units do
 		local p=st.actors[i]
-		if v.scene and v.width~=0 then
-			local eye=if self.station then self.station.origin:ToObjectSpace(self.station:eye(i,alpha))
+		if v.scene and v.width~=0 and not skipRoom then
+			-- The station uses a single room. Light it from the pilot who
+			-- is still inside, even when the first pilot has already left.
+			local hallEye=if self.station and self.station.visibility[1] and st.count==2 then 2 else i
+			local eye=if self.station then self.station.origin:ToObjectSpace(self.station:eye(hallEye,alpha))
 				elseif barLens then barLens:eye(i,alpha) else self.lens:eye(p,t,st)
 			local picking=barLens and (p.mode=="pick" or p.mode=="select")
 			local deferred=lane~=0 and lane~=i
@@ -147,10 +151,15 @@ function View:step(st,acc,dt,touch,pad)
 				local animate=changed or barLens~=nil or not self.light or not v.last or t-v.last>=1/30-1e-5 or st.launch~=nil
 				if animate then v.last=t end
 				local ratio=if barLens then math.max(1.14,st.aspect or 16/9) else aspect
-				v.scene:render(st,t,alpha,eye,ratio,animate,deferred,picking)
+				local share=picking and lane==0 and dt>0 and not resized and not changed
+				v.scene:render(st,t,alpha,eye,ratio,animate,deferred,picking,share)
 				if v.phone then
 					local snap=if barLens then barLens.ports[i] else self.lens.port[i]
-					v.phone:render(p,snap,p.clock+acc,st.time+acc,field)
+					-- Alternate the wall and handset highlight passes in the
+					-- single view. Keep drawing the moving grip on every frame.
+					local waitLight=share and v.scene.litAt==st.frames and v.phoneLit and st.frames-v.phoneLit<2
+					v.phone:render(p,snap,p.clock+acc,st.time+acc,field,deferred or waitLight)
+					if not deferred and not waitLight then v.phoneLit=st.frames end
 				end
 			end
 		end
@@ -159,6 +168,7 @@ function View:step(st,acc,dt,touch,pad)
 end
 function View:connect(station,screens)
 	self.station=station
+	self.detail=Detail.new()
 	local window=self.units[1].scene.window
 	window.Visible=false
 	local title=self.units[1].scene.title
@@ -168,6 +178,7 @@ function View:connect(station,screens)
 		panel=panel,signs={},boards={},near=self.bank.meta.roomNear or .2}
 	for i,d in screens do
 		d.station=group
+		d.hallUntil=nil
 		if panel then group.boards[i]=require(script.Parent.StationBoard).camera(self.bank,i) end
 		if group.letters then group.signs[i]=require(script.Parent.StationSign).camera(self.bank,i) end
 	end
@@ -181,21 +192,48 @@ function View:course(screens,rest,dt,touch,pad,model)
 	local width=station.before+(station.split-station.before)*alpha
 	local count=if not station.started then 1 else station.state.count
 	local portrait=touch and dim.X<dim.Y
+	local resize=self.courseDim~=dim or self.coursePortrait~=portrait or self.courseWidth~=width or count<2
+	self.courseDim,self.coursePortrait,self.courseWidth=dim,portrait,width
+	local waiting
+	if count==2 and width==.5 then
+		for i,p in station.state.actors do
+			if p.mode=="fall" and p.ready and not station.visibility[i]
+				and station.visibility[3-i] and not screens[3-i].station then waiting=i end
+		end
+	end
+	local lane=self.detail:lane(sim,screens,dt,resize,model.onlineSeat,waiting)
+	-- Once this rider's camera has cleared the tunnel, its frames
+	-- no longer use the room. Keep both actors and the HUD on time,
+	-- but sample hall meshes, shadows and lighting only on a frame
+	-- that presents the room. Each uses the absolute scene clock.
+	local skipRoom=lane~=0 and station.visibility[lane] and not screens[lane].station
+	self:step(station.state,rest,dt,touch,pad,skipRoom)
 	for _,d in screens do d:sample(sim) end
 	for i,d in screens do
 		d.root.Visible=i<=count and (i==1 or width<.997)
-		if not d.root.Visible then continue end
+		if not d.root.Visible then d.frameGap=nil continue end
+		local elapsed=self.detail:advance(d,lane,dt)
+		if not elapsed then continue end
 		local x,y,w,h=Layout.lane(count,i,portrait,width)
 		d.root.Position=S(x,y)
 		d.root.Size=S(w,h)
 		if station.visibility[i] then
 			d.stationEye=nil
+			-- One rider can stay in the hall indefinitely. Release only
+			-- this view's copies after its own camera clears the tunnel.
+			if d.station and not sim.players[i].launch then
+				d.hallUntil=d.hallUntil or sim.time+2.5
+				if sim.time>=d.hallUntil then
+					d.composite:unloadStation()
+					d.station=nil
+				end
+			end
 		else
 			local aspect=w*dim.X/math.max(1,h*dim.Y*.9)
 			d.stationEye=station:eye(i,alpha)
 			d.stationFov=if touch and aspect<1.14 then math.clamp(math.deg(2*math.atan(.532/aspect)),50,83) else 50
 		end
-		d:draw(sim,dt,false,pad,nil,touch,model)
+		d:draw(sim,elapsed,false,pad,nil,touch,model)
 	end
 end
 function View:destroy()

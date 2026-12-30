@@ -189,6 +189,25 @@ assert(title.visible and title.onResume and title.resumeLabel.Visible and not ti
 assert(not controls.active and not next(controls.fingers) and reset==false)
 for _=1,60 do frame(1/60) end
 assert(title.newGame.Visible and u.state()==rider and rider.ticks==ticks)
+local onlineOpens=0
+title.onCoop=function() onlineOpens+=1 end
+title:layout()
+title:opacity(.35,0)
+assert(title.onlineButton.Visible and math.abs(title.onlineFace.BackgroundTransparency-.65)<.001)
+title:opacity(1,0)
+title:highlight(2)
+title:key("DPadDown",true)
+assert(title.outline[4].Enabled and not title.outline[3].Enabled)
+title:key("ButtonA",true)
+assert(onlineOpens==1 and title.onResume and u.state()==rider)
+title:highlight(3)
+title:key("Down")
+assert(title.outline[3].Enabled and not title.outline[4].Enabled)
+title.onlineButton.Activated:Fire()
+assert(onlineOpens==2 and title.onResume and u.state()==rider)
+title.onCoop=nil
+title:opacity(1,0)
+assert(not title.onlineButton.Visible)
 assert(pausedAudio==1 and holds>0)
 title.newGame.Activated:Fire()
 assert(title.newGame.Text=="END CURRENT RUN?" and not title.starting)
@@ -265,6 +284,29 @@ assert(u.press.Parent.Parent==pg and u.press.Parent.DisplayOrder>u.gui.DisplayOr
 local function begin(target,input) target.InputBegan:Fire(input) end
 local function finish(target,input) target.Activated:Fire(input,1) end
 local edges={V(-54,2),V(-54,388),V(897,2),V(897,388)}
+local hint=u.gui.RetryHint
+local current=u.state()
+current.phase,current.finished="lost",1
+u.draw(0)
+assert(settings.vanilla and not hint.Visible)
+settings.vanilla=false
+settings.hints=false
+u.draw(0)
+assert(not hint.Visible)
+settings.hints=true
+uis.PreferredInput=r.Enum.PreferredInput.KeyboardAndMouse
+controls.usingPad=false
+controls.model.last[1]="keyboard"
+assert(controls.model:bind(1,5,"Space"))
+u.draw(0)
+assert(hint.Visible and hint.Text:find("SPACE"))
+assert(controls.model:bind(1,5,"C"))
+controls.model.last[1]="gamepad"
+u.draw(0)
+assert(hint.Text:find("[A]",1,true))
+controls.model.last[1]="touch"
+uis.PreferredInput=r.Enum.PreferredInput.Touch
+print("PASS Continue prompt matches keyboard remaps and pad, respects Vanilla and Hints")
 for _,phase in {"lost","won"} do
 	for corner,p in edges do
 		local run=u.state()
@@ -272,11 +314,14 @@ for _,phase in {"lost","won"} do
 		run.winner=if phase=="won" then 1 else nil
 		u.draw(0)
 		assert(not u.press.Visible and not shortcut.Visible and not controls.touch.Visible)
+		assert(not hint.Visible)
 		local held=touch(p.X,p.Y)
 		begin(u.press,held)
 		run.finished=60/60
 		u.draw(0)
 		assert(u.press.Visible and u.press.Size==S(1,1) and u.press.Position==S(.5,.5))
+		assert(hint.Visible==(phase=="lost"))
+		if phase=="lost" then assert(hint.Text=="TAP ANYWHERE TO CONTINUE") end
 		finish(u.press,held)
 		assert(u.state()==run and run.phase==phase)
 		local tap=touch(p.X,p.Y)
@@ -439,10 +484,57 @@ local function testSolo()
 		local x,y=modules.TouchLayout.prompt(d.X,d.Y,false)
 		local a,_,b,size=modules.TouchLayout.buttons(d.X,d.Y,1,1)
 		assert(x==a+size*.5 and y<b-size-14 and y>50)
+		local l,r,base,edge,jx,jy,dx,dy=modules.TouchLayout.controls(d.X,d.Y,1,1,2)
+		assert((V(jx,jy)-V(dx,dy)).Magnitude>.565)
+		assert(base-edge+edge*(jy-.315)>50 and base+edge*(dy+.25-1)<=d.Y)
+		if d.X>d.Y then
+			assert(l+.94*edge<d.X*.23 and r-(1-dx+.25)*edge>d.X*.77)
+			assert(edge>=110 and edge<=size)
+		else
+			assert(l==a and base==b and edge==size)
+		end
 	end
 end
 testSolo()
 print("PASS Solo phone prompts, gamepad change, desktop second join and fallback")
+
+local function onlineMenu()
+	insert("CoopMenu")
+	local root=instance("ScreenGui")
+	local chosen
+	local menu=modules.CoopMenu.new(root,function(action) chosen=action end)
+	local initial={{"quick","QUICK MATCH"},{"host","INVITE A FRIEND"},{"back","BACK"}}
+	local offer=table.clone(initial)
+	table.insert(offer,1,{"join","JOIN FRIEND"})
+	menu:show("ONLINE CO-OP","",initial)
+	menu:key("DPadDown")
+	assert(menu.selected==2)
+	local second=menu.buttons[2].face
+	second.InputBegan:Fire({UserInputType=r.Enum.UserInputType.Touch})
+	menu:show("ONLINE CO-OP","",offer,nil,false,true)
+	second.Activated:Fire()
+	assert(not chosen and menu.selected==3)
+	menu:key("ButtonA")
+	assert(chosen=="host")
+	menu:key("Down")
+	menu:key("Return")
+	assert(chosen=="back")
+	menu:key("Tab")
+	assert(menu.selected==1)
+	menu:show("ONLINE CO-OP","",initial,nil,false,true)
+	assert(menu.selected==3 and not menu.buttons[4].face.Visible)
+	for _,size in {V(749,401),V(568,320),V(356,768)} do
+		root.AbsoluteSize=size
+		menu:show("ONLINE CO-OP","",offer)
+		assert(menu.selected==1 and menu.buttons[4].face.Visible)
+		local mid=size.Y*.5+menu.card.Position.Y.Offset
+		local half=menu.scale.Scale*menu.card.Size.Y.Offset*.5
+		assert(mid-half>=61.99 and mid+half<=size.Y-9.99)
+	end
+	root:Destroy()
+end
+onlineMenu()
+print("PASS Friend offer during a tap, gamepad focus, expiration and phone layout")
 
 local function stationIds()
 	local places={{1,0,0},{2,0,0},{3,0,0}}
@@ -501,3 +593,29 @@ local function retirePortrait()
 end
 retirePortrait()
 print("PASS Restore the original cast on both sides of a swipe, retain a selected outfit")
+
+-- No authored artwork is needed to check the actual low-memory overlay.
+-- A rebound SPACE once looked like a vertical line on a blank key.
+do
+	insert("LessonClips",{zones={},clips={Boost={
+		base={{0,0,0,0,0,400,380}},
+		keyboard={{5,0,0,0,0,70,65},{1,0,80,0,0,52,48}},
+		gamepad={{5,0,0,0,0,74,62},{0,0,80,0,0,72,72}},
+	}}})
+	modules.Lessons=run("src/Race/Lessons.luau")
+	local view=run("src/Race/LessonView.luau")
+	local v=setmetatable({root=instance("Frame"),shared={}},view)
+	v:set("Boost","keyboard",modules.InputModel.defaults[1])
+	assert(v.pieces[5].face.KeyLetter.Text=="C" and v.pieces[5].w==70)
+	local earlier=v.content
+	v:set("Boost","keyboard",{"Left","Right","Up","Down","Space","V"})
+	assert(earlier.Parent==nil and v.pieces[5].face.KeyLetter.Text=="SPACE")
+	assert(v.pieces[5].w>120 and v.pieces[1].w==52 and v.pieces[1].face.KeyLetter.Text=="←")
+	for _,device in {"gamepad","touch"} do
+		v:set("Boost",device)
+		assert(v.pieces[0] and v.pieces[5].face.TextLabel.Text=="A")
+		if device=="touch" then assert(v.pieces[5].w==v.pieces[5].h) end
+	end
+	v.root:Destroy()
+end
+print("PASS Training fallback keycaps, remapped spacebar and keyboard to gamepad to touch")

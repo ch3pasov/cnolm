@@ -13,17 +13,100 @@ function Router:active(p,t)
 	return state and state.ticket==t
 end
 
-function Router:offer(p,id,host)
+local function idle(state)
+	return state and not (state.ticket or state.game or state.travel or state.arrival)
+end
+function Router:offer(p,id,host,localHost)
 	local io=self.io
 	local state=self.players[p]
-	if not state or state.ticket or state.game or state.travel or state.arrival or p.UserId==host then return end
+	if not idle(state) or p.UserId==host then return end
 	io.spawn(function()
 		local ok,friend=pcall(io.friend,p,host)
-		if not ok or not friend or state~=self.players[p] or state.ticket or state.game
-			or state.travel or state.arrival then return end
-		state.offer={id=id,host=host}
+		if not ok or not friend or state~=self.players[p] or not idle(state) then return end
+		if localHost then
+			local s=self.players[localHost]
+			if not s or not s.ticket or s.ticket.id~=id or not s.ticket.open then return end
+		elseif state.offer then return end
+		state.offer={id=id,host=host,check=if not localHost then self.clock+6 else nil,untilTime=self.clock+180}
 		io.send(p,"offer")
 	end)
+end
+
+-- Discovery is optional. A server advertises opaque references to its open
+-- friend seats. The actual invitation is still protected by the live lease,
+-- the platform friendship check and a deliberate Join on the other client.
+function Router:listHost(p,t)
+	local io=self.io
+	if io.studio or not Pool.guid(io.job) or self.clock<(t.listedUntil or 0) then return end
+	t.listedUntil=self.clock+12
+	io.spawn(function()
+		pcall(io.update,"rooms-"..io.job,function(rows)
+			local now=io.now()
+			local out={}
+			for seat,entry in rows or {} do
+				if entry.expires>now then out[seat]=entry end
+			end
+			if self:active(p,t) then
+				out[tostring(t.user)]={id=t.id,expires=now+24}
+			end
+			return out
+		end)
+	end)
+end
+
+local function liveInvite(io,id)
+	local ok,rows=pcall(io.read,"invite-"..id)
+	if not ok then return nil,false end
+	local row=rows and rows[id]
+	return if row and not row.b and not row.committed and row.expires>io.now() then row else nil,true
+end
+
+function Router:findFriends(p,s,jobs)
+	local io=self.io
+	if not io.enabled or io.studio or not idle(s) or s.offer or s.finding or type(jobs)~="table"
+		or self.clock<(s.nextLookup or 0) then return end
+	s.nextLookup=self.clock+6
+	s.finding=true
+	io.spawn(function()
+		local seen={}
+		for i=1,4 do
+			if self.players[p]~=s or not idle(s) or s.offer then break end
+			local job=jobs[i]
+			if not Pool.guid(job) or job==io.job or seen[job] then continue end
+			seen[job]=true
+			local ok,rows=pcall(io.read,"rooms-"..job)
+			if not ok then break end
+			local checked=0
+			for _,entry in rows or {} do
+				if entry.expires<=io.now() or not Pool.guid(entry.id) then continue end
+				if checked>=2 then break end
+				checked+=1
+				local row=liveInvite(io,entry.id)
+				if row and row.job==job and self.players[p]==s then self:offer(p,entry.id,row.a) end
+			end
+		end
+		s.finding=nil
+	end)
+end
+
+function Router:checkInvite(p,s,offer)
+	offer.check=nil
+	self.io.spawn(function()
+		local row,ok=liveInvite(self.io,offer.id)
+		if self.players[p]~=s or s.offer~=offer then return end
+		if self.clock>=offer.untilTime or (ok and (not row or row.a~=offer.host)) then
+			s.offer=nil
+			self.io.send(p,"withdraw")
+		else offer.check=self.clock+6 end
+	end)
+end
+
+function Router:localInvite(p)
+	for other,s in self.players do
+		if other~=p and s.ticket and s.ticket.kind=="host" and s.ticket.open then
+			self:offer(p,s.ticket.id,other.UserId,other)
+		end
+	end
 end
 
 function Router:connect(p,arrival,invite)
@@ -46,11 +129,10 @@ function Router:connect(p,arrival,invite)
 		end
 		return
 	end
-	if invite then
+	if Pool.guid(invite) then
 		io.spawn(function()
-			local ok,rows=pcall(io.read,"invite-"..invite)
-			local row=ok and rows and rows[invite]
-			if row and row.expires>io.now() and not row.b and self.players[p]==state then
+			local row=liveInvite(io,invite)
+			if row and self.players[p]==state then
 				self:offer(p,invite,row.a)
 			elseif self.players[p]==state and not state.ticket and not state.game then
 				io.send(p,"expired")
@@ -58,11 +140,7 @@ function Router:connect(p,arrival,invite)
 		end)
 		return
 	end
-	for other,s in self.players do
-		if s.ticket and s.ticket.kind=="host" and s.ticket.open then
-			self:offer(p,s.ticket.id,other.UserId)
-		end
-	end
+	self:localInvite(p)
 end
 
 function Router:pair(a,b,training)
@@ -100,11 +178,20 @@ function Router:remove(ticket)
 		pcall(io.update,Pool.key(ticket),function(rows)
 			return Pool.remove(rows,ticket,io.now())
 		end)
+		if ticket.listedUntil then
+			pcall(io.update,"rooms-"..io.job,function(rows)
+				local out=table.clone(rows or {})
+				local key=tostring(ticket.user)
+				if out[key] and out[key].id==ticket.id then out[key]=nil end
+				return out
+			end)
+		end
 	end)
 end
-function Router:cancel(p,reason)
+function Router:cancel(p,reason,leaving)
 	local s=self.players[p]
 	if not s then return end
+	local wasSearching=s.ticket or s.arrival
 	if s.ticket then
 		local ticket=s.ticket
 		s.ticket=nil
@@ -118,6 +205,9 @@ function Router:cancel(p,reason)
 	end
 	s.arrival,s.timeout=nil,nil
 	if reason then self.io.send(p,"error",reason) end
+	-- The host may have opened a seat while this player was busy.
+	-- The same server is deliberately omitted from friend lookups.
+	if wasSearching and not leaving then self:localInvite(p) end
 end
 function Router:disconnect(p)
 	local s=self.players[p]
@@ -126,7 +216,7 @@ function Router:disconnect(p)
 		s.game:stop("left",s.seat)
 		self:finish(s.game)
 	end
-	self:cancel(p)
+	self:cancel(p,nil,true)
 	self.players[p]=nil
 end
 
@@ -199,11 +289,13 @@ function Router:poll(p,t)
 			self:cancel(p,if t.kind=="join" then "expired" else "busy")
 		elseif row.b then
 			self:route(p,t,row)
-		elseif t.kind=="host" and not t.open then
+		elseif t.kind=="host" then
+			self:listHost(p,t)
+			if t.open then return end
 			t.open=true
 			io.send(p,"invite",t.id)
 			-- Friends already in this server need no trip through the app.
-			for other in self.players do self:offer(other,t.id,p.UserId) end
+			for other in self.players do self:offer(other,t.id,p.UserId,p) end
 		end
 	end)
 end
@@ -211,7 +303,13 @@ function Router:search(p,s,kind,training)
 	if not self.io.enabled or s.ticket or s.game or s.travel or s.arrival then return end
 	if kind~="host" and kind~="quick" and kind~="join" then return end
 	if kind=="join" and not s.offer then self.io.send(p,"error","expired") return end
-	if self.clock<s.nextSearch then self.io.send(p,"error","busy") return end
+	if self.clock<s.nextSearch then
+		self.io.send(p,"error","busy")
+		-- Starting a search hides Join on the client. The rate limit
+		-- refused this request without consuming the offer.
+		if s.offer then self.io.send(p,"offer") end
+		return
+	end
 	s.nextSearch=self.clock+1
 	local t={kind=kind,tutorial=training==true,job=self.io.job,user=p.UserId,id=self.io.guid(),
 		poll=0,errors=0,deadline=self.clock+180}
@@ -233,6 +331,7 @@ function Router:receive(p,op,a,b,c,d,e)
 	if s.credit<1 then return end
 	s.credit-=1
 	if op=="search" then self:search(p,s,a,b)
+	elseif op=="findFriends" then self:findFriends(p,s,a)
 	elseif op=="cancel" and not s.game and not s.travel then self:cancel(p)
 	elseif s.game and a==s.serial then
 		local link=s.game
@@ -256,7 +355,8 @@ function Router:step(dt)
 				s.travel=nil
 				self.io.send(p,"error","travel")
 			end
-		elseif s.arrival and self.clock>=s.timeout then self:cancel(p,"timeout") end
+		elseif s.arrival and self.clock>=s.timeout then self:cancel(p,"timeout")
+		elseif s.offer and s.offer.check and self.clock>=s.offer.check then self:checkInvite(p,s,s.offer) end
 	end
 	for link in self.games do
 		link:step(dt)

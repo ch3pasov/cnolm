@@ -94,6 +94,16 @@ end
 function Bar:select(p,forced)
 	local st=self.state
 	local id=table.remove(self.available,p.choice)
+	-- Removing a lower slot must not move the other phone to a
+	-- different guest. In particular, both players can confirm on the
+	-- same tick. Preserve the three-person cabinet's original behaviour.
+	if st.online or self.originalCast then
+		for _,other in st.actors do
+			if other==p or other.mode~="pick" then continue end
+			if other.id==id then other.claimed=st.frames
+			elseif other.choice>p.choice then other.choice-=1 end
+		end
+	end
 	bind(self,p,id)
 	self.guests[id]=nil
 	p.chosen=st.frames
@@ -126,7 +136,7 @@ local function profile(self,p,u)
 		cue(st,"swipe",p.index)
 	end
 	-- GetJump_IMMEDIATE cannot be queued during the one-second delay.
-	if u.press and st.frames-p.first>=60 then self:select(p,false) end
+	if u.press and st.frames-p.first>=60 and p.claimed~=st.frames then self:select(p,false) end
 end
 function Bar:contacts(world,actors,active)
 	Stools.step(self.stools,self.live.room,world,actors,active,self.guests)

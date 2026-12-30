@@ -107,6 +107,20 @@ local function scaled(cf,k)
 	return cf.Rotation+cf.Position*k
 end
 
+-- A held camera keeps its old projection while the body deforms in
+-- both views. Move just the aperture and its rim in that camera's space.
+function Composite:followChest(chest)
+	local d=self.d
+	local eye=d.camera.CFrame
+	for _,ring in d.dancer.rings do
+		local key=self.objects[ring.part]
+		if key and key.live then
+			local cf=scaled(eye:ToObjectSpace(chest*ring.rest),self.scale)
+			if cf~=key.last then key.copy.CFrame=cf key.last=cf end
+		end
+	end
+end
+
 local function replica(p,k,emissive)
 	local obj=p:Clone()
 	if emissive then obj.Material=Enum.Material.Neon end

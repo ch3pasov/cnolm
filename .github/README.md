@@ -19,7 +19,9 @@ Pick a stranger on a phone in a purple bar. Dive through the window. A little wa
 
 From there you ride a coffin through [eight courses](../src/Race/Courses.luau). **Play** starts a local run. On desktop, a second player can join on the same device.
 
-With **Vanilla Game** off, **Online Co-op** appears on servers with two seats. Choose **Quick Match** or **Invite a Friend**. Your friend chooses **Join Friend** from the title screen. Both players see the same split screen and each controls the rider marked **YOU**. Either player can pause. The winner advances to the next course. [Setup and testing](../docs/releasing.md#online-co-op)
+**Already playing solo?** Press **M** or gamepad **B** to pause. On a phone, tap the menu button twice. Choose **Online Co-op**, then **Quick Match** or **Invite a Friend**. A friend who's already playing can choose **Join Friend**. You can cancel and resume your run until you join a match. Online play requires a two-seat server with **Vanilla Game** off.
+
+Each player controls the rider marked **YOU**. Both can see the two halves of the track. Board when you're ready. If your partner takes off first, press jump to get up and walk to the free coffin. Either player can pause or retry after a loss. The winner advances the pair to the next course. [Setup and testing](../docs/releasing.md#online-co-op)
 
 [![A coffin clears a purple bend high above the road, with a giant watching from the skyline](../docs/images/the-jump.jpg)](../docs/images/the-jump.jpg)
 

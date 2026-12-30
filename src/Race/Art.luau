@@ -8,10 +8,9 @@ local Local=if game then require(script.Parent:WaitForChild("LocalMeshes")) else
 local Splinters=if game then require(script.Parent.Splinters) else nil
 function Art.prepare(road,count)
 	road.views=count or 1
-	-- The night cities and the last boss use the most editable memory.
-	-- Keep the full geometry for both riders and light each from their
-	-- own chase camera on both halves of the split screen.
-	road.sharedFinish=road.views==2 and (road.level or 0)>=6
+	-- Each rider owns one set of animated materials in both views.
+	-- The station and course share a mesh budget during split starts.
+	road.sharedFinish=road.views==2
 	road.finishes={}
 	road.native=road.authored and Local and Local.prepare(road)
 end

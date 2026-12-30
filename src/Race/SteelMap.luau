@@ -67,10 +67,17 @@ local bowl=layout("Bowl",true,7,{
 	{32,64,13,1,1},{16,32,20,1.08,1},{8,32,27,1.18,.99},{4,16,math.huge,1.29,.97},
 })
 local slime=layout("Slime",false,1,{{4,64,math.huge,1.01,1.09}})
+-- Snake City's two long twists stretch a diamond over much more
+-- surface (about 1.5 and 2.8 U repeats per unit, versus 7–17 elsewhere).
+-- A second fixed map keeps the pattern visible there. Filtering the
+-- tighter bends this way makes their distant highlights shimmer.
+local twist=layout("SlimeTwist",false,1,{{8,128,math.huge,1.01,1.09}})
 local goth={Road1=bowl,Road2=wide,Road3=narrow}
 function Steel.layout(level,group,name)
 	if level==5 and name=="TrackMatGoth" then return goth[group] end
-	if level==6 and name=="TrackMatSlime" then return slime end
+	if level==6 and name=="TrackMatSlime" then
+		return if group=="Road2" or group=="Road7" then twist else slime
+	end
 	return nil
 end
 local function stamp(dst,desc,src,l)

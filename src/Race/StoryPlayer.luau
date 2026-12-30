@@ -258,6 +258,7 @@ function Player:step(dt)
 			continue
 		end
 		local inputs=if self.online then self.online:read() else {}
+		if self.station and self.online then self.view.detail:command(inputs[self.online.seat]) end
 		if not self.online then
 			for i,p in state.actors do
 				local u=controls.model:read(i)
@@ -283,10 +284,11 @@ function Player:step(dt)
 		controls:room(state)
 		controls:showTouch(touch,true)
 	end
-	self.view:step(state,self.acc,dt,touch,pad)
-	if self.station then
-		if state.done then return state.done end
+	if self.station and not state.done then
 		self.view:course(self.course.screens,self.acc,dt,touch,pad,controls.model)
+	else
+		self.view:step(state,self.acc,dt,touch,pad)
+		if self.station then return state.done end
 	end
 end
 function Player:destroy()

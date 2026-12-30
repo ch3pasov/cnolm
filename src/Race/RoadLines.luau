@@ -68,6 +68,8 @@ local function allocate(self)
 	self.uv=table.create(#ui,Vector2.zero)
 	self.normals=table.create(#ni,Vector3.zAxis)
 	self.colors=table.create(#ci,Color3.new(1,1,1))
+	self.ids,self.values={},{}
+	self.prev=capacity
 	local part=assets:CreateMeshPartAsync(Content.fromObject(mesh),{CollisionFidelity=Enum.CollisionFidelity.Box})
 	self.part=part
 	part.Name=if self.solid then "TapeSupports" else "TapeSurface"
@@ -140,15 +142,31 @@ local function attach(self,part,key)
 	self.key=key
 end
 
+local function upload(self,ids,values,n)
+	if n==#ids then
+		self.mesh:BatchSetValues(ids,values)
+		return
+	end
+	local keys,stream=self.ids,self.values
+	table.clear(keys)
+	table.clear(stream)
+	table.move(ids,1,n,1,keys)
+	table.move(values,1,n,1,stream)
+	self.mesh:BatchSetValues(keys,stream)
+end
+
 local function flush(self,camera,src)
 	if self.n==0 then self.part.Parent=nil return end
+	-- Collapse the entire template once. Subsequent frames only need
+	-- the live strips and positions left behind by a receding edge.
+	local count=self.n
+	local positions=math.max(count,self.prev)
 	for i=4*self.n+1,4*self.prev do self.pts[i]=Vector3.zero end
 	self.prev=self.n
-	local mesh=self.mesh
-	mesh:BatchSetValues(self.vi,self.pts)
-	mesh:BatchSetValues(self.ni,self.normals)
-	if not self.solid then mesh:BatchSetValues(self.ui,self.uv) end
-	mesh:BatchSetValues(self.ci,self.colors)
+	upload(self,self.vi,self.pts,4*positions)
+	upload(self,self.ni,self.normals,2*count)
+	if not self.solid then upload(self,self.ui,self.uv,4*count) end
+	upload(self,self.ci,self.colors,2*count)
 	self.part.CFrame=camera.CFrame
 	if not self.part.Parent then self.part.Parent=src end
 end

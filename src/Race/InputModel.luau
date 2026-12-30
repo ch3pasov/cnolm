@@ -38,6 +38,9 @@ function Input:bind(group,id,key)
 	if self.keys[group][id]==key then return true end
 	if shortcuts[key] then return false,"RESERVED" end
 	if self:find(key) then return false,"IN USE" end
+	-- Tutorial views use the row identity to know when to redraw a
+	-- keycap. A remap during a pause can leave the same lesson active.
+	self.keys[group]=table.clone(self.keys[group])
 	self.keys[group][id]=key
 	return true
 end
@@ -126,7 +129,9 @@ end
 -- Reading a prompt never consumes an input edge.
 function Input:prompt(i,mobile)
 	if self.onlineSeat then
-		if i~=self.onlineSeat then return "gamepad",self.keys[self.group[2]] end
+		if i~=self.onlineSeat then
+			return self.peerDevice or "keyboard",self.peerKeys or Input.defaults[1]
+		end
 		i=1
 	end
 	local device=self.last[i]

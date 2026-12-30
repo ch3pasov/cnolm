@@ -91,7 +91,7 @@ function Phone:destroy()
 	self.props:Destroy()
 	for _,f in self.echo or {} do f:Destroy() end
 end
-function Phone:render(p,snap,clock,t,field)
+function Phone:render(p,snap,clock,t,field,deferred)
 	local view=self.scene.window
 	if p.mode~="pick" and p.mode~="select" then
 		if self.props.Parent then
@@ -120,7 +120,7 @@ function Phone:render(p,snap,clock,t,field)
 	else self.no.Transparency=1-no end
 	self.yes.Transparency=1-yes
 	if self.scene.paint then
-		self.scene.paint:wrist(poses,eye)
+		self.scene.paint:wrist(poses,eye,deferred)
 		if self.mask then self.mask:draw(center,lens,field,view) end
 	else
 		local light=eye:VectorToObjectSpace(self.scene.sun)

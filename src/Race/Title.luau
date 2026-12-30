@@ -127,16 +127,17 @@ function Title:highlight(button,pointer)
 	self.selected=button
 	self.outline[1].Enabled=button==1 and not pointer
 	self.outline[2].Enabled=button==2 and not pointer
-	self.outline[3].Enabled=button==3 and not pointer and self.onResume~=nil
+	self.outline[3].Enabled=button==(if self:hasOnline() then 4 else 3) and not pointer and self.onResume~=nil
 	self.outline[4].Enabled=button==3 and not pointer and self:hasOnline()
 	self.hover=if pointer then button else nil
 end
 
 function Title:hasOnline()
-	return self.onCoop~=nil and not self.settings.vanilla and not self.onResume
+	return self.onCoop~=nil and not self.settings.vanilla
 end
 function Title:online()
 	if self:hasOnline() and self.visible and not self.open and not self.starting and self.clock>=self.fade then
+		self.cancelNew()
 		self:highlight(nil)
 		self.onCoop()
 	end
@@ -173,7 +174,18 @@ function Title:opacity(main,panel)
 	end
 	self.resumeLabel.BackgroundTransparency=1-.94*main
 	self.newGame.Visible=self.onResume~=nil and not self.open and not self.starting and main>.95
-	self.onlineButton.Visible=self:hasOnline() and not self.open and not self.starting and main>.95
+	-- Fade the third button with Play and Options, including on first join.
+	self.onlineButton.Visible=self:hasOnline() and not self.open and not self.starting and main>0
+	if self.onlineButton.Visible then
+		self.onlineFace.BackgroundTransparency=1-main
+		self.onlineStroke.Transparency=1-main
+		self.onlineText.TextTransparency=if self.font then 1 else 1-main
+		if self.font then
+			for _,glyph in self.onlineText.Glyphs:GetChildren() do
+				if glyph:IsA("ImageLabel") then glyph.ImageTransparency=1-main end
+			end
+		end
+	end
 	for _,stroke in self.outline do stroke.Transparency=1-.84*main end
 	self.opts.root.GroupTransparency=1-panel
 end
@@ -216,13 +228,13 @@ function Title:key(key,pad)
 	local group,binding=self.controls.model:find(key)
 	if self.onResume and (key=="M" or key=="ButtonB") then self:play(pad)
 	elseif key=="Down" or key=="DPadDown" or key=="Up" or key=="DPadUp" or key=="Tab" then
-		local count=if self.onResume or self:hasOnline() then 3 else 2
+		local count=2+(if self.onResume then 1 else 0)+(if self:hasOnline() then 1 else 0)
 		local step=if key=="Up" or key=="DPadUp" then -1 else 1
 		self:highlight(1+((self.selected or 1)-1+step)%count)
 	elseif key=="O" or key=="ButtonSelect" then self:options(true,pad)
 	elseif key=="Return" or key=="Space" or key=="ButtonA" or key=="ButtonStart" or binding==5 then
-		if self.selected==3 and self.onResume then self.confirmNew()
-		elseif self.selected==3 and self:hasOnline() then self:online()
+		if self.selected==3 and self:hasOnline() then self:online()
+		elseif self.onResume and self.selected==(if self:hasOnline() then 4 else 3) then self.confirmNew()
 		elseif self.selected==2 then self:options(true,pad)
 		else self:play(pad or group) end
 	elseif pad and (key=="ButtonB" or key=="ButtonX" or key=="ButtonY") then
@@ -438,9 +450,9 @@ function Title.new(gui,controls,onPlay,onSetting)
 	local face=ui("Frame",online,{Name="Plate",Size=O(168,42),Position=S(.5,.5),AnchorPoint=V(.5,.5),
 		BackgroundColor3=rgb(161,251,79),BorderSizePixel=0})
 	ui("UICorner",face,{CornerRadius=UDim.new(0,4)})
-	ui("UIStroke",face,{Color=rgb(44,20,41),Thickness=1.5})
+	self.onlineStroke=ui("UIStroke",face,{Color=rgb(44,20,41),Thickness=1.5})
 	self.onlineButton,self.onlineFace=online,face
-	self.setOnline=VCR.line(rect(face,.03,.08,.94,.84,black,1),"ONLINE CO-OP",rgb(32,13,35))
+	self.setOnline,self.onlineText=VCR.line(rect(face,.03,.08,.94,.84,black,1),"ONLINE CO-OP",rgb(32,13,35))
 	online.MouseEnter:Connect(function()
 		if not self.touch and not self.open then self:highlight(3,true) face.BackgroundColor3=cream end
 	end)

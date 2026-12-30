@@ -211,6 +211,7 @@ function Display.new(container,road,groups,id)
 		local finish
 		if shared then
 			finish=shared.finish
+			if finish and id==i then finish:follow(coffin) end
 		elseif horizon and road.native then
 			local last=i==(road.views or 1) and (road.sharedFinish or id==(road.views or 1))
 			finish=VehicleLight.new(coffin,road,Local.metal,Local.image("Ride_WoodGrain"),last)
@@ -330,7 +331,8 @@ function Display:draw(sim,dt,menu,pad,winKey,mobile,input)
 	local instant=self.respawns~=p.respawns or self.sim~=sim or self.menu~=menu
 	local cut=instant or self.litMode~=p.mode or self.litInside~=p.inside or self.litPhase~=sim.phase
 	self.litMode,self.litInside,self.litPhase=p.mode,p.inside,sim.phase
-	Detail.lights(self,math.floor(SceneTime.animation(sim)*60+.5),not self.road.options or self.road.options.full,cut)
+	Detail.lights(self,math.floor(SceneTime.animation(sim)*60+.5),not self.road.options or self.road.options.full,cut,
+		#sim.players==2 and sim.phase=="race" and not sim.firstOut)
 	if self.fx then self.fx:set(not menu) end
 	if self.compat then self.compat:draw(self.view,s) end
 	for _,tile in self.tiles do
@@ -436,25 +438,18 @@ function Display:draw(sim,dt,menu,pad,winKey,mobile,input)
 		m.Parent=self.view
 		m:PivotTo(Impact.coffin(q))
 	end
-	local u=V(0,1,0):Lerp(f.u,.34).Unit
-	local ahead=sim.road:at(s+12)
-	local lead=f.f:Lerp(ahead.f,.32).Unit
-	local eye=p.pos-f.f*4.15+u*2.12
-	local aim=p.pos+lead*6.1+u*.22
-	if menu then
-		eye=p.pos-f.f*4.7+u*2.65+f.r*1.55
-		aim=p.pos+lead*6-f.r*6.3
-	end
-	local shake=math.min(p.land or 0,.075)+math.min(.07,p.boostTime*.2)
-	eye+=f.r*(math.sin(sim.time*67)*shake)
-	local cf=Road.lookAt(eye,aim,u)
-	if sim.phase=="won" then cf=cf:Lerp(sim.road.goal*C(0,0,5),math.min(1,sim.finished*.85)) end
 	self.respawns=p.respawns
 	self.sim=sim
 	self.menu=menu
 	local last=p.mode=="out" and p.rig~=nil
 	local chase=riding and (last or ((p.mode=="ride" or p.mode=="bones" or p.mode=="wait") and sim.phase=="race"))
 	local view=chase and poses and poses[self.id]
+	-- Chase and station cameras already have a finished pose. Only
+	-- the fallback camera and the flat skyline sample this spline.
+	local lead
+	if self.sun or not (self.stationEye or phone or chase) then
+		lead=f.f:Lerp(sim.road:at(s+12).f,.32).Unit
+	end
 	if self.stationEye then self.camera.CFrame=self.stationEye
 	elseif phone then self.camera.CFrame=self.finish:camera(sim,dt)
 	elseif chase and last then
@@ -466,11 +461,34 @@ function Display:draw(sim,dt,menu,pad,winKey,mobile,input)
 	elseif chase then
 		-- Preview jumps to a new position without advancing the simulation.
 		self.camera.CFrame=self.chase:step(p,dt,instant or not self.wasRiding)
-	else self.camera.CFrame=if instant then cf else self.camera.CFrame:Lerp(cf,1-math.exp(-dt*19)) end
+	else
+		local u=V(0,1,0):Lerp(f.u,.34).Unit
+		local eye=p.pos-f.f*4.15+u*2.12
+		local aim=p.pos+lead*6.1+u*.22
+		if menu then
+			eye=p.pos-f.f*4.7+u*2.65+f.r*1.55
+			aim=p.pos+lead*6-f.r*6.3
+		end
+		local shake=math.min(p.land or 0,.075)+math.min(.07,p.boostTime*.2)
+		eye+=f.r*(math.sin(sim.time*67)*shake)
+		local cf=Road.lookAt(eye,aim,u)
+		if sim.phase=="won" then cf=cf:Lerp(sim.road.goal*C(0,0,5),math.min(1,sim.finished*.85)) end
+		self.camera.CFrame=if instant then cf else self.camera.CFrame:Lerp(cf,1-math.exp(-dt*19))
+	end
 	self.wasRiding=chase
 	if not (view and view.camera) then
 		p.eye=self.camera.CFrame.Position
 		if chase then self.camera.CFrame=Chase.expose(self.camera.CFrame,p,sim.time) end
+	end
+	if chase and p.mode=="ride" and not self.stationEye and not phone then
+		local subject=if view and view.body then view.body.Position else p.pos
+		local window=self.scene.AbsoluteSize
+		self.camera.CFrame=self.chase:compose(self.camera.CFrame,subject,dt,cut or (view and view.cut),window.X,window.Y)
+	elseif self.chase then
+		local falling=chase and not instant and not self.stationEye and not phone and not last
+		local prior=self.camera.CFrame
+		local released=self.chase:release(prior,dt,falling)
+		if released~=prior then self.camera.CFrame=released end
 	end
 	self.camera.FieldOfView=if self.stationEye then self.stationFov or Chase.fov elseif chase or phone then Chase.fov
 		else math.min(94,65+p.speed*.27+math.min(8,p.boostTime*34))

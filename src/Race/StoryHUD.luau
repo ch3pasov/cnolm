@@ -147,6 +147,23 @@ function HUD:draw(i,st,touch)
 	local dim=s.base.AbsoluteSize
 	local mode=p.mode
 	local key=if pad then "A" else Input.display(keys[5])
+	-- Online players can arrive and board at different times. The
+	-- station needs a fresh press once the ragdoll settles. Show it
+	-- only on the controlling side, including after the split.
+	if st.scene=="Station" then
+		if not st.online or not self.hints then return end
+		local loose=mode=="fall" or mode=="dive"
+		local ready=if st.physics then p.ready else p.ground or st.frames>=210
+		if not loose or not ready or st.time<3.5 then
+			if s.rise then s.rise.root.Visible=false end
+			s.settled=nil
+			return
+		end
+		s.settled=s.settled or st.time
+		s.rise=s.rise or Prompt.new(s.base,nil,function() self.action("Use",i) end,false)
+		s.rise:show("GET UP",pad,key,keys,dim,i==2,solo,st.time-s.settled,false)
+		return
+	end
 	local verb=""
 	if mode=="join" and st.time>.85 then verb="TO JOIN"
 	elseif mode=="pick" and p.clock>.51 then verb="SELECT"
@@ -158,7 +175,6 @@ function HUD:draw(i,st,touch)
 	end
 
 	-- OverlayUI.PressStart belongs to the character-selection lounge.
-	-- MiniVapeLounge only has the score and the in-world sign.
 	if s.panel then
 		s.panel:draw(st.bar.overlay[i],keys,pad,true,self.hints,solo)
 	elseif s.prompt then

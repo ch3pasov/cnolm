@@ -53,8 +53,6 @@ local function mobileSet(parent,index)
 	knob.BackgroundTransparency=.62
 	local jump=circle(right,"Jump","A",.63,tint)
 	local dive=circle(right,"Dive","X",.5,pink)
-	jump.Position=S(.66,.355)
-	dive.Position=S(.182,.716)
 	return {left=left,right=right,disk=disk,knob=knob,jump=jump,dive=dive,
 		id=if index==1 then "touch" else "touch2",bindings={{jump,5},{dive,6},{left,1}}}
 end
@@ -79,7 +77,9 @@ function Controls:fit()
 	local count=self.model.count
 	for i,s in self.surfaces do
 		if i>count then continue end
-		local x,r,y,size=Layout.buttons(dim.X,dim.Y,count,i)
+		local x,r,y,size,jx,jy,dx,dy=Layout.controls(dim.X,dim.Y,count,i,self.model.onlineSeat)
+		s.jump.Position=S(jx,jy)
+		s.dive.Position=S(dx,dy)
 		s.left.Size=O(size,size)
 		s.right.Size=s.left.Size
 		s.left.Position=O(x,y)

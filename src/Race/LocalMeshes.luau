@@ -58,9 +58,8 @@ local city={
 -- interpolated normal *before* evaluating the narrow white rim. Evaluating
 -- just at the corners makes the rim span the full width of the pole.
 -- Split in the direction of changing normal, on the original planes.
-local function shaft(mesh,vertices,normals,colors,flat)
-	local sides=5
-	local edges={}
+local function shaft(mesh,vertices,normals,colors,flat,sides)
+	local edges,directions={},{}
 	local function trace(a,b)
 		local key=math.min(a,b)*65536+math.max(a,b)
 		local edge=edges[key]
@@ -72,7 +71,9 @@ local function shaft(mesh,vertices,normals,colors,flat)
 			for k=1,sides-1 do
 				local j=#vertices+1
 				vertices[j]=mesh:AddVertex(p:Lerp(q,k/sides))
-				normals[j]=mesh:AddNormal(u:Lerp(v,k/sides).Unit)
+				local normal=u:Lerp(v,k/sides).Unit
+				if not directions[normal] then directions[normal]=mesh:AddNormal(normal) end
+				normals[j]=directions[normal]
 				colors[j]=mesh:AddColor(white,1)
 				edge[k]=j
 			end
@@ -134,7 +135,13 @@ local function topology(desc,data,dynamic,paint,rigid)
 	-- Text, emblems and rigid shells keep independent auto-normal handles
 	-- at hard edges. Only their coincident positions and UVs are shared.
 	-- Never weld a skin, a cutting surface, the wave grid or a live portal.
-	local compact=rigid or ((city[desc.name] or cut) and no and not dynamic)
+	local pole=dynamic and desc.name=="Scene_powerLine1" and no and rgb and not useUV
+	local compact=rigid or pole or ((city[desc.name] or cut) and no and not dynamic)
+	-- The sky has duplicate seam vertices from an unused UV channel.
+	-- Its shader depends on the exact position and packed normal. Keep
+	-- separate vertices at hard edges, and every animation handle.
+	local sky=dynamic and not useUV and no and desc.name=="Scene_skyShape"
+	local shareDirection=compact or sky or (dynamic and desc.name=="Scene_powerLine1")
 	local points,directions,coords={},{},{}
 	-- Cloud faces form one continuous, pre-lit sky. Give all four
 	-- sides the same normal so the track sun can't reveal cube seams.
@@ -146,6 +153,17 @@ local function topology(desc,data,dynamic,paint,rigid)
 	if steel and desc.indirect then steel:occlusion(data,desc.indirect,desc.nv) end
 	for i=1,desc.nv do
 		if steel then steel.points[i]=V(float(data,at),float(data,at+4),float(data,at+8)) end
+		if sky then
+			local sample=keyOf(data,at,12)..keyOf(data,no,3)
+			local j=points[sample]
+			if j then
+				vertices[i],normals[i],colors[i]=vertices[j],normals[j],colors[j]
+				at+=20
+				no+=3
+				continue
+			end
+			points[sample]=i
+		end
 		local vertex=compact and keyOf(data,at,12)
 		if vertex and points[vertex] then
 			vertices[i]=points[vertex]
@@ -156,7 +174,7 @@ local function topology(desc,data,dynamic,paint,rigid)
 		if lightingNormal then
 			normals[i]=lightingNormal
 		elseif no then
-			local key=compact and keyOf(data,no,3)
+			local key=shareDirection and keyOf(data,no,3)
 			if key and directions[key] then
 				normals[i]=directions[key]
 			else
@@ -207,7 +225,8 @@ local function topology(desc,data,dynamic,paint,rigid)
 		if desc.originalFaces then refined=nil end
 	end
 	local index=buffer.readu16
-	local smooth=if dynamic and desc.name=="Scene_powerLine1" and desc.reach then shaft(mesh,vertices,normals,colors,flat) else nil
+	local smooth=if dynamic and desc.name=="Scene_powerLine1" and desc.reach
+		then shaft(mesh,vertices,normals,colors,flat,desc.rimSteps or 5) else nil
 	for i=1,if refined then 0 else desc.nf do
 		local a,b,c=index(data,at)+1,index(data,at+2)+1,index(data,at+4)+1
 		if smooth and (i-1)%240<35 then
@@ -348,7 +367,7 @@ local function load(streaming)
 			or name=="ExtraLife_Heart" or name=="Orb_Checkpoint" or name=="Goal_Iphone"
 			or name=="WinText" or name=="WinKey" or name=="WinPad" or name=="Tombstone" or name=="Continue"
 		parts[name]={}
-		for _,desc in model do
+		for index,desc in model do
 			if name=="Continue" and parts.Tombstone and desc.name:match("^Score%d$") then
 				local digit=digits[desc.name:sub(6)]:Clone()
 				digit.Name=desc.name
@@ -358,6 +377,13 @@ local function load(streaming)
 				continue
 			end
 			local rigid=static and desc.name~="tinderCap" and desc.name~="portal"
+			-- Score glyphs, signs and the unlit fallback shells only move
+			-- as whole parts. Free their editable allocations for the live
+			-- views. Keep every UV animation, palette swap and skinned rig.
+			if streaming and not player and not desc.shade and desc.name~="tinderCap"
+				and desc.name~="skeletonArm" and desc.name~="portal" then
+				desc.staticKey="Ride/"..name.."/"..index
+			end
 			local part,mesh=makeMesh(desc,stream,if player and crash.surface then "rig" else false,false,rigid)
 			if name=="Tombstone" and desc.name:match("^Digit%d$") then digits[desc.name:sub(6)]=part end
 			table.insert(parts[name],part)
@@ -399,8 +425,8 @@ local function load(streaming)
 	local first=optional("Skeleton_PLAYER",info.models.Skeleton_PLAYER,data,1)
 	if streaming and Local.metal and first then
 		-- Keep the authored skin (about 32 KiB), never the level buffer.
-		-- At half height in the three largest worlds keep the original
-		-- triangles on the body. The face still has the finer light grid.
+		-- At split resolution keep the original triangles on the body.
+		-- The face still has the finer light grid.
 		local model={}
 		local size=0
 		for _,desc in info.models.Skeleton_PLAYER do
@@ -724,16 +750,21 @@ end
 local function loadPads(active,road,maps,stream,offset)
 	if not road.items then return end
 	PadLight=PadLight or require(script.Parent.PadLight)
-	active.pads={}
+	active.pads,active.padFields={},{}
+	local owners=if road.views==2 then require(script.Parent.Detail).padSlots(road.items) else {}
+	local slots={}
 	for index,item in road.items do
 		if item.kind~=3 then continue end
 		local field
 		for _,map in maps or {} do
 			if map[1]==index then field=PadLight.depth(map,stream,offset) break end
 		end
-		local pad=addPad(active,"BoostSocket"..index,field)
+		local slot=owners[index] or index
+		local pad=slots[slot] or addPad(active,"BoostSocket"..slot,field)
 		if not pad then break end
+		slots[slot]=pad
 		active.pads[index]=pad
+		active.padFields[index]=field
 	end
 end
 function Local.padKey(index,viewer)
@@ -749,7 +780,14 @@ end
 function Local.lightPad(index,item,time,cam,sun,factor,viewer)
 	local pad=current and current.pads and current.pads[index]
 	if pad and viewer==2 then pad=pad.second or pad end
-	if pad then PadLight.draw(pad,item,time,cam,sun,factor) else Local.turnPads(time) end
+	if not pad then Local.turnPads(time) return end
+	if pad.socket~=index then
+		-- The same handles may now light a different socket. Even a
+		-- rewind to the same time needs a new shadow field and pose.
+		pad.socket,pad.field=index,current.padFields[index]
+		pad.time,pad.distance,pad.next,pad.last=nil,nil,nil,nil
+	end
+	PadLight.draw(pad,item,time,cam,sun,factor)
 end
 -- Each player has a separate eye-space depth pass and independent alpha
 -- handles. Material maps and all the ivory parts can still be shared.
@@ -817,7 +855,7 @@ local function support(active,part,desc,mesh,bytes)
 	local slice=require(script.Parent.RoadSlice)
 	local ok,tile
 	if mesh then
-		ok,tile=pcall(slice.live,mesh,not part.DoubleSided)
+		ok,tile=pcall(slice.live,mesh,not part.DoubleSided,part.Name=="Scene_powerLine1")
 	else
 		ok,tile=pcall(slice.new,desc,bytes)
 	end
@@ -826,6 +864,7 @@ local function support(active,part,desc,mesh,bytes)
 	active.supports=active.supports or {}
 	table.insert(active.supports,tile)
 	part:SetAttribute("SignalSupport",#active.supports)
+	return tile
 end
 
 local function projected(active,group,part,mesh,desc,kind,viewer,bytes)
@@ -848,8 +887,8 @@ local function projected(active,group,part,mesh,desc,kind,viewer,bytes)
 		surface=Cool.collar(part,mesh,V(unpack(desc.lamp)))
 	else
 		part.Color=white
-		surface=Cool.scenery(part,mesh,group=="Scenery",active.level,Local.metal,group=="Windmill",desc.reach,desc.fog)
-		support(active,part,desc,mesh,bytes)
+		local tile=support(active,part,desc,mesh,bytes)
+		surface=Cool.scenery(part,mesh,group=="Scenery",active.level,Local.metal,group=="Windmill",desc.reach,desc.fog,tile)
 	end
 	return surface
 end
@@ -918,7 +957,9 @@ end
 local wakeTextures={StoneMarble=true,Ride_WoodGrain=true}
 local function selectCourse(road)
 	local film=not road.options or road.options.vhs~=false
+	local full=not road.options or road.options.full~=false
 	if current and current.level==road.level and current.views==road.views
+		and current.full==full
 		and (current.windowFilm==nil or current.windowFilm==film) then
 		road.sky,road.viewport=current.sky,current.viewport
 		road.edgeMap=current.edgeMap
@@ -962,6 +1003,7 @@ local function selectCourse(road)
 	assert(info.level==road.level and buffer.len(bytes)==4+n+info.size)
 	local active={groups={},maps={},rig={},lighting={},surfaces={},projected={},projectGroups={},funnel={},base=#sources,level=road.level,views=road.views,sky=info.sky,viewport=info.viewport}
 	current=active
+	active.full=full
 	local figure=info.figure and Figure.materials(info.figure,info.viewport)
 	if figure then active.figure=figure active.marble={{},{}} active.casts={} end
 	road.sky,road.viewport=info.sky,info.viewport
@@ -1018,7 +1060,9 @@ local function selectCourse(road)
 			active.steel=active.steel or {}
 			table.insert(active.steel,desc.steel)
 		end
-		return layer
+		-- Fixed variants share the original UVs but have different maps.
+		-- The moving VHS strip must bind the same finish as its road.
+		return layer,if layer then layout.key else nil
 	end
 	if info.jet then
 		local ok,content=pcall(function() return Content.fromObject(picture(info.jet.map)) end)
@@ -1049,6 +1093,10 @@ local function selectCourse(road)
 			local currentSky=(road.level==1 or road.level==3 or road.level==0)
 				and (desc.name=="Scene_holeWall" or desc.name=="Scene_skyShape")
 			local skyline=desc.name=="Scene_powerLine1" and not desc.copies
+			-- Two stations share the editable mesh budget with the course.
+			-- Keep each original pylon edge and its endpoint normals, using
+			-- fewer interior samples in the narrow split views.
+			if skyline and road.views==2 then desc.rimSteps=if road.level==3 then 2 else 3 end
 			local towers=road.level==5 and desc.name=="Scene_holeWall"
 			local reflective=(currentSky or skyline or towers) and (not road.options or road.options.full)
 			-- The low-detail bake still needs the matte front face. Full
@@ -1072,7 +1120,7 @@ local function selectCourse(road)
 			-- editable pool, including the two heart shells and glass
 			-- pillars. A moving instance still uses the same mesh.
 			local cloud=desc.name=="Scene_cloudy" or desc.name=="Scene_cloudy1"
-			local layer=detail(desc,name)
+			local layer,variant=detail(desc,name)
 			if not (animated or panel or desc.shade or cloud or desc.stems or desc.steel) then
 				desc.staticKey=road.level.."/"..name.."/"..desc.offset
 			end
@@ -1087,7 +1135,7 @@ local function selectCourse(road)
 			if desc.coat and desc.rgb and desc.normals and name:match("^Road") then
 				local tile=require(script.Parent.RoadSlice).new(desc,bytes,cast,4+n)
 				tile.chunk=tonumber(name:match("^Road(%d+)"))
-				tile.key=desc.coat.ink..(if desc.steel then desc.steel.layout.key else "")
+				tile.key=desc.coat.ink..(variant or "")
 				active.tiles=active.tiles or {}
 				table.insert(active.tiles,tile)
 				part:SetAttribute("SignalTile",#active.tiles)

@@ -234,7 +234,7 @@ function Palette:update(eye)
 		s.painted,s.revision=true,key
 	end
 end
-local function deform(surface,poses)
+local function deform(surface,poses,keepColors)
 	local values=surface.paint.values
 	for _,v in surface.items do
 		local links=v.links
@@ -243,13 +243,13 @@ local function deform(surface,poses)
 			for i=1,#links,2 do p+=poses[links[i]]*v.point*links[i+1] end
 			v.live=p
 		else v.live=poses[v.joint]*v.point end
-		v.last=values[v.group]
+		if not keepColors then v.last=values[v.group] end
 	end
 end
-function Palette:wrist(poses,eye)
+function Palette:wrist(poses,eye,deferred)
 	local skin=self.pass.clothes.Hand
 	if not skin or not skin.palm or not skin.palm.clipped then return end
-	local changed=skin.key~=self.key
+	local changed=skin.key~=self.key or skin.relight
 	if self.case and (not skin.eye or (eye.Position-skin.eye.Position).Magnitude>.004
 		or skin.eye.LookVector:Dot(eye.LookVector)<.999997) then changed=true end
 	for i,f in poses do
@@ -261,7 +261,15 @@ function Palette:wrist(poses,eye)
 	skin.revision+=1
 	deform(skin.palm,poses)
 	if skin.grip then deform(skin.grip,poses) end
-	if self.case then self.case:draw(skin,poses,eye)
+	-- Keep the phone, stencil, grip and thumb at the current pose.
+	-- Share the more expensive specular and hand shadow pass between
+	-- the two views. The first exposure always needs valid colours.
+	if self.case and deferred and skin.lit then
+		deform(skin.thumb,poses,true)
+		skin.relight=true
+	elseif self.case then
+		self.case:draw(skin,poses,eye)
+		skin.lit,skin.relight=true,false
 	elseif skin.thumb then deform(skin.thumb,poses) end
 end
 return Palette

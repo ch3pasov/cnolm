@@ -48,6 +48,9 @@ local function variant(bank,id,light,parent)
 	if (light and not (bank.paint and bank.paint.palette)) or not bank.index[key] then return bank:rig(key.."Lite",parent) end
 	local ok,body=pcall(bank.rig,bank,key,parent)
 	if ok then return body end
+	-- A cancelled menu preload is already being torn down. Do not
+	-- allocate another character just to discard it on the next part.
+	if bank.preload and bank.preload.cancelled then error(body,0) end
 	warn("CNOLM | Reduced profile mesh",id,body)
 	return bank:rig(key.."Lite",parent)
 end
@@ -554,7 +557,7 @@ function Scene:presentRoom(props)
 	world:PivotTo(self.eye:Inverse())
 	self.relative=true
 end
-function Scene:render(st,t,alpha,eye,aspect,animate,deferLighting,handset)
+function Scene:render(st,t,alpha,eye,aspect,animate,deferLighting,handset,shareLight)
 	if self.relative then
 		self.roomFrame:PivotTo(CFrame.identity)
 		self.relative=false
@@ -583,7 +586,14 @@ function Scene:render(st,t,alpha,eye,aspect,animate,deferLighting,handset)
 		for _,p in st.actors do if p.id==id and (not st.bar or p.physical) then player=p break end end
 		drawActor(self,rig,id,player,t,alpha)
 	end
-	if self.paint and not deferLighting then
+	-- Room lighting shades thousands of material samples. The
+	-- surface clock, silhouettes and actors still follow every pose.
+	local tick=st.frames
+	local lightInterval=if self.light then 3 else 2
+	local refresh=not (self.station or shareLight) or not self.litAt or tick<self.litAt or tick-self.litAt>=lightInterval
+		or (eye.Position-self.litFrom.Position).Magnitude>.5 or eye.LookVector:Dot(self.litFrom.LookVector)<.98
+	if self.paint and not deferLighting and refresh then
+		self.litAt,self.litFrom=tick,eye
 		if st.bar then
 			local size=self.window.AbsoluteSize
 			self.paint.width=size.X/math.max(1,size.Y)*math.tan(math.rad(self.camera.FieldOfView*.5))
@@ -595,10 +605,13 @@ function Scene:render(st,t,alpha,eye,aspect,animate,deferLighting,handset)
 		-- Only the fallback needs to re-rasterise all three Rest loops.
 		local idle=st.bar~=nil and not self.ground.idle
 		for _,p in st.actors do if p.physical then idle=false break end end
-		local interval=if self.light then 8 else 5
-		self.ground:draw(self.rigs,st.physics.clay,alpha,if idle then st.frames-st.frames%interval else st.frames)
+		local interval=if idle then (if self.light then 8 else 5) elseif self.station then lightInterval else 2
+		-- Offset the shadow pass from station lighting. Count simulation
+		-- ticks, so a 30 Hz client still refreshes on every frame.
+		local key=tick-(tick+1)%interval
+		self.ground:draw(self.rigs,st.physics.clay,alpha,key)
 	end
-	if self.ground and self.ground.counter and self.paint.faces and not deferLighting then
+	if self.ground and self.ground.counter and self.paint.faces and not deferLighting and refresh then
 		self.ground.counter:update(self.paint,eye)
 	end
 	if self.mist and st.bar then self.mist:draw(st.bar.mist,eye,alpha) end

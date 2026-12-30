@@ -16,7 +16,7 @@ local platform={enabled=true,studio=true,job="studio",guid=id,spawn=function(cb)
 	update=function(k,fn) rows[k]=fn(rows[k]) return rows[k] end,
 	send=function(p,...) peers[p].receive(...) end,friend=function()return true end}
 local router=Router.new(platform,Stream,8)
-local function create(uid,arrival)
+local function create(uid,arrival,delay)
 	local gui={SetAttribute=function(self,k,v) self[k]=v end}
 	local title={visible=true,settings={vanilla=false,tutorial=false},front={},opacity=nop,layout=nop,
 		invite=function(self,on) self.invited=on end}
@@ -25,7 +25,7 @@ local function create(uid,arrival)
 	local controls={model=model,stop=function(self) self.active=false model:clear() end}
 	local p={UserId=uid,controls=controls,title=title,hooks={},log={},frames={},canDress=true}
 	peers[p]=p
-	local menu={step=nop,hide=nop,slot=function(self,n)self.number=n end,
+	local menu={step=nop,hide=nop,invitation={},slot=function(self,n)self.number=n end,
 		show=function(self,caption,note,choices) self.caption,self.note,self.choices=caption,note,choices end,
 		key=function(self,name) if name=="M" then p.client:action("back") end end}
 	local io={menu=menu,avatar=function(id) p.outfit=id end,
@@ -35,18 +35,22 @@ local function create(uid,arrival)
 	function io.connect(receive,bind)
 		p.receive=receive
 		bind(function(op,...)
+			if op=="input" then p.packets=(p.packets or 0)+1 end
 			if op=="hello" then
-				router:connect(p,arrival)
+				if delay then p.greet=function() router:connect(p,arrival) end
+				else router:connect(p,arrival) end
 			else
 				router:receive(p,op,...)
 			end
 		end)
 	end
+	function p.hooks.canInvite() return not title.visible end
+	function p.hooks.pauseSolo() title.visible=true title.onResume=nop end
 	function p.hooks.load(scene,level)
 		local c=p.client
 		assert(c.seed==999 and c.id and c.seat==model.onlineSeat)
 		table.insert(p.log,{scene,level})
-		title.visible=false
+		title.visible,title.onResume=false,nil
 		model:start(1,{})
 		return p.canDress
 	end
@@ -81,18 +85,38 @@ assert(not a.page and not router.players[l].ticket)
 l.title.settings.vanilla=false
 l.title.onResume=nop
 l.title.onCoop()
-assert(not a.page)
+assert(a.page=="lobby")
+a:action("quick")
+assert(a.page=="switch" and a.menu.choices[3][2]=="QUICK MATCH" and not router.players[l].ticket)
+a:key("M")
+a:action("host")
+assert(a.page=="switch" and a.menu.choices[3][2]=="INVITE A FRIEND" and l.title.onResume==nop)
+a:action("switch")
+assert(a.search=="host")
+a:action("cancel")
+a:key("M")
+assert(l.title.onResume==nop and not a.page and l.title.front.Interactable)
+router:step(2)
 l.title.onResume=nil
 l.title.onCoop()
 assert(a.page=="lobby" and not l.title.front.Interactable)
 a:action("host")
 l:draw() r:draw()
 assert(not l.valid and r.title.invited)
-r.title.onCoop()
+r.title.visible=false
+r:draw()
+assert(b.menu.invitation.Visible and not b.page)
+b:action("invitation")
 assert(b.menu.choices[1][1]=="join")
+assert(b.menu.choices[2][1]=="quick" and b.menu.choices[3][1]=="host" and b.menu.choices[4][1]=="back")
+b:action("join")
+assert(b.page=="switch" and b.intent=="join" and b.menu.choices[3][2]=="JOIN FRIEND")
 a:action("cancel")
 r:draw()
-assert(not r.title.invited and b.menu.choices[1][1]=="quick")
+assert(not r.title.invited and b.page=="notice" and r.title.onResume==nop)
+b:action("again")
+assert(b.menu.choices[1][1]=="quick")
+r.title.onResume=nil
 a:key("M")
 b:key("M")
 assert(l.title.front.Interactable and r.title.front.Interactable)
@@ -137,6 +161,48 @@ local function run(n,each)
 end
 run(170,inspect)
 assert(leftEdge and rightEdge and selectTap)
+local sent1,sent2=l.packets,r.packets
+run(120,function(p,u)
+	assert(u[1].x==-.75 and u[2].x==.375)
+	assert(not u[1].press and not u[2].press and not u[2].jump)
+end)
+assert(l.packets-sent1==10 and r.packets-sent2>=7 and r.packets-sent2<=10)
+-- A press released between samples must still get through immediately.
+local start=a.stream.sent
+one:button(1,5,true)
+one:button(1,5,false)
+local seen=0
+run(30,function(p,u,t)
+	if u[1].press then
+		assert(t<=start+2 and not u[1].jump)
+		seen+=1
+	end
+end)
+assert(seen==2)
+print("Idle acknowledgments bounded at 10 Hz, continuous held axes and single-tick taps on both clients")
+for _,model in {one,two} do
+	for seat=1,2 do
+		local device,keys=model:prompt(seat,false)
+		assert(device=="keyboard" and keys[1]=="A" and keys[5]=="C")
+	end
+end
+assert(two:bind(1,5,"Space"))
+run(40)
+local device,keys=one:prompt(2,false)
+assert(device=="keyboard" and keys[5]=="Space" and one.keys[1][5]=="C")
+two:connect("Gamepad1",1)
+two:axis("Gamepad1",.6,0)
+run(40)
+assert(one:prompt(2,false)=="gamepad" and one:prompt(1,false)=="keyboard")
+two:disconnect("Gamepad1")
+a.io.touch=function()return true end
+run(40)
+assert(two:prompt(1,false)=="touch" and one:prompt(2,true)=="keyboard")
+a.io.touch=nil
+assert(two:bind(1,5,"C"))
+run(40)
+assert(two:prompt(1,false)=="keyboard" and select(2,one:prompt(2,false))[5]=="C")
+print("P1/P2 keyboard, rebound Jump, gamepad, touch and return to keyboard are visible on both devices")
 for i=1,math.min(#l.frames,#r.frames) do assert(l.frames[i]==r.frames[i]) end
 a:key("M")
 run(15)
@@ -145,7 +211,7 @@ local before=b.stream.used
 a:action("leave")
 assert(a.page=="leaving" and b.page=="paused")
 a:action("back")
-run(50)
+run(3000) -- 25 seconds on the pause screen, longer than the input timeout
 assert(a.page=="paused" and b.stream.used==before)
 b:action("resume")
 run(20)
@@ -182,6 +248,7 @@ b:action("quit")
 run(10)
 assert(not a.id and not b.id and a.page=="notice" and not b.page and not r.outfit)
 assert(not b.gui.OnlineSeat and not b.menu.number and not next(router.games))
+assert(not one.peerDevice and not two.peerKeys)
 a:action("back")
 assert(l.title.front.Interactable)
 print("Co-op link: Studio startup, Vanilla, both menus, 120/24 Hz, one lane each, pause, boarding, reset and carry")
@@ -211,8 +278,11 @@ c:action("host")
 h:draw()
 l:draw()
 assert(l.title.invited)
+l.title.onResume=nop
 l.title.onCoop()
 a:action("join")
+assert(a.page=="switch" and l.title.onResume~=nil)
+a:action("switch")
 h:draw() l:draw() h:draw() l:draw()
 assert(a.seat==2 and c.seat==1 and l.four and h.four and l.outfit==103)
 router:disconnect(h)
@@ -227,6 +297,60 @@ assert(d.client.seat==1 and e.client.seat==2 and d.client.phase=="running")
 e.receive("frames",e.client.id,1,999,buffer.create(Stream.pair))
 e:draw() d:draw()
 assert(not d.client.id and not e.client.id and e.client.page=="notice")
+local slow=create(107,nil,true)
+assert(slow.title.onCoop and not slow.client.enabled)
+slow.title.onCoop()
+assert(slow.client.page=="connecting")
+slow.greet()
+slow:draw()
+assert(slow.client.page=="lobby" and slow.client.enabled)
+slow.client:action("back")
+assert(slow.title.front.Interactable)
+print("Early co-op button, delayed handshake, solo resume, invitation during play, cancellation, expiry and confirmed join")
+do
+	local p=create(109)
+	local c=p.client
+	local lookups,found=0,nil
+	c.studio=false
+	c.io.friends=function(callback) lookups+=1 found=callback end
+	local query
+	c.send=function(op,jobs)
+		assert(op=="findFriends" and #jobs<=4)
+		query=jobs
+	end
+	p.title.visible=false
+	p.title.settings.vanilla=true
+	p:draw(1)
+	assert(lookups==0)
+	p.title.settings.vanilla=false
+	p:draw(1)
+	p:draw(1)
+	assert(lookups==1)
+	p.title.settings.vanilla=true
+	found({id()})
+	assert(not query)
+	p.title.settings.vanilla=false
+	p:draw(16)
+	found({"1","2","3","4","5"})
+	assert(query[1]=="1" and query[4]=="4")
+	p:draw(16)
+	found({"1","2","3","4","5"})
+	assert(query[1]=="5")
+	p.title.visible,p.title.open=true,true
+	p:draw(16)
+	assert(lookups==3,"do not poll while adjusting options")
+	p.title.open=false
+	p:draw(1)
+	assert(lookups==4 and not c.page,"show a friend waiting at the title without opening a dialog")
+	found({"6"})
+	p.receive("offer")
+	p:draw(16)
+	assert(p.title.invited and not c.page and lookups==4)
+	p.receive("withdraw")
+	p:draw()
+	assert(not p.title.invited and not c.page)
+	print("Bounded discovery in solo and at the title, including toggling Vanilla during a lookup")
+end
 platform.enabled=false
 local disabled=create(106)
 assert(not disabled.title.onCoop and not disabled.client.enabled)

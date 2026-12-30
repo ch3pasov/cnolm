@@ -140,8 +140,8 @@ function Bar:fill(p,view,item,n)
 	end
 	return result
 end
-function Bar:wrist(poses,eye)
-	if self.palette then self.palette:wrist(poses,eye) return end
+function Bar:wrist(poses,eye,deferred)
+	if self.palette then self.palette:wrist(poses,eye,deferred) return end
 	Costume.hand(self,poses,eye)
 end
 function Bar:update(eye,t,force)

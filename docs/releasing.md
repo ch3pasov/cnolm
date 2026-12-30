@@ -57,7 +57,19 @@ In Studio, open the full campaign, start **Server & Clients** with two clients a
 
 On Roblox, test with two accounts on different servers. The [server router](../src/Online/Router.luau) pairs local players directly and uses short-lived MemoryStore tickets and a reserved server for remote pairs. Test native invitation delivery, privacy restrictions and failed transfers on Roblox. The first seat's outfit occupies the shared fourth slot only when both clients can load it. If either has the tutorial enabled the pair starts there.
 
-The [relay](../src/Online/Relay.luau) sends both seats' inputs on one clock. Each device runs the same two-player simulation. Both must agree before changing scenes. A disconnect or disagreement ends the shared run. Run `lune run tests/coop` and `lune run tests/coop_link` for offline checks.
+Each device runs the same two-player simulation. The [relay](../src/Online/Relay.luau) sends both seats' inputs on one clock. Held buttons and axes repeat until they change. A press or a tap belongs to one tick. Both devices must agree before changing scenes. A disconnect or disagreement ends the shared run.
+
+### Test a co-op change
+
+Run `lune run tests/coop` and `lune run tests/coop_link` locally. The latter exercises the two clients and the server against an in-memory transport. Then check the following in Studio.
+
+- Open **Online Co-op** as soon as **Play** appears. A slow connection should show its status. Start a solo run, pause in the bar, hall or race, try to join and back out. **Resume** should return to the same scene and position.
+- Play Training with two keyboards. Check both halves of **both** displays. Rebind jump on one client, move a gamepad, then switch back to the keyboard. Only that rider's prompts should change. Input profiles contain six key codes or a device identifier and never contain typed text.
+- Choose a layered outfit and move through the bar. Check the sleeves, lower body and rigid accessories from both seats. Repeat with the other player hosting.
+- Let one player board first. After the landing, the other player can get up and board later. Check that the winner can advance both players even if one stays behind. Repeat with the seats reversed.
+- Lose the last life. Check the retry hint after one second with the default key, a rebound key, gamepad and touch. Turn on **Vanilla Game** to check the original countdown without the hint.
+
+On separate Roblox servers, a friend already inside CNOLM can find an open friend seat through [friends in the experience](https://create.roblox.com/docs/reference/engine/classes/Player#GetFriendsInUniverseAsync). The lookup checks up to four other CNOLM servers per request. The server verifies the host's active invitation and friendship before offering **Join Friend**. The native invitation still works independently of discovery. Verify that cancelling, taking the seat elsewhere or letting the invitation expire leaves the other player's solo game intact.
 
 ## Local campaign
 

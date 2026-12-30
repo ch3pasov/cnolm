@@ -111,8 +111,34 @@ function Avatar.ready()
 	return outfit.template~=nil
 end
 
--- A separate intact Humanoid assembly per eye keeps clothing, layered
--- accessories and head textures intact even in the shared station view.
+-- WrapLayer needs a connected skeleton. Anchoring every limb puts
+-- jackets and trousers back in their unbound mesh pose. Drive both
+-- generations of R15 joints from the very same sampled skin as the
+-- other guests, with no animator, contacts or live character physics.
+local function skeleton(model)
+	local root=model:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+	local list,names={},{}
+	for _,j in model:GetDescendants() do
+		if not (j:IsA("Motor6D") or j:IsA("AnimationConstraint")) then continue end
+		local a,b=j.Part0,j.Part1
+		if not a or not b or a.Parent~=model or b.Parent~=model or names[b.Name] then continue end
+		names[b.Name]=true
+		table.insert(list,{joint=j,parent=if a==root then "LowerTorso" else a.Name,child=b.Name})
+	end
+	if #list~=15 or not names.LowerTorso then return end
+	for _,link in list do
+		local joint=link.joint
+		if joint:IsA("AnimationConstraint") then joint.IsKinematic=true end
+		joint.Enabled=true
+	end
+	for _,part in model:GetDescendants() do
+		if part:IsA("BasePart") then part.Anchored=part==root end
+	end
+	return {root=root,joints=list,layered=model:FindFirstChildWhichIsA("WrapLayer",true)~=nil}
+end
+
+-- Some packages only have sockets. Position their rigid parts directly.
 local function accessory(part,model)
 	local weld=part:FindFirstChild("AccessoryWeld")
 	if weld and weld:IsA("Weld") then
@@ -136,6 +162,13 @@ function Avatar:copy()
 	local world=Instance.new("WorldModel")
 	world.Name="Guest4"
 	local model=self.template:Clone()
+	local rig=skeleton(model)
+	local scale=model:GetScale()*self.pose.scale
+	if rig then
+		model:ScaleTo(scale)
+		model.Parent=world
+		return {world=world,model=model,scale=scale,k=1,rig=rig}
+	end
 	local pieces={}
 	for _,part in model:GetDescendants() do
 		if not part:IsA("BasePart") then continue end
@@ -152,7 +185,6 @@ function Avatar:copy()
 		if relative then relative=relative.Rotation+relative.Position*self.pose.scale end
 		table.insert(pieces,{part=part,name=name,relative=relative})
 	end
-	local scale=model:GetScale()*self.pose.scale
 	model:ScaleTo(scale)
 	model.Parent=world
 	return {world=world,model=model,scale=scale,k=1,pieces=pieces}
@@ -167,8 +199,29 @@ end
 -- the other guests. Never replace the live body with a thumbnail.
 function Avatar:place(copy,transform,k,origin)
 	if copy.k~=k then
+		-- Rebind the clothing cage at the new optical scale. Resizing
+		-- an active layered model can leave one eye using the previous
+		-- scale even when every attachment has the correct position.
+		local rebind=copy.rig and copy.rig.layered
+		if rebind then copy.model.Parent=nil end
 		copy.model:ScaleTo(copy.scale*k)
+		if rebind then copy.model.Parent=copy.world end
 		copy.k=k
+	end
+	if copy.rig then
+		local frames=self.pose.frames
+		local root=frames.LowerTorso
+		if not root then return end
+		if transform then root=transform*root end
+		if k~=1 then root=root.Rotation+origin:Lerp(root.Position,k) end
+		copy.rig.root.CFrame=root
+		for _,link in copy.rig.joints do
+			local joint=link.joint
+			local relative=frames[link.parent]:ToObjectSpace(frames[link.child])
+			if k~=1 then relative=relative.Rotation+relative.Position*k end
+			joint.Transform=joint.C0:Inverse()*relative*joint.C1
+		end
+		return
 	end
 	for _,p in copy.pieces do
 		local cf=self.pose.frames[p.name]

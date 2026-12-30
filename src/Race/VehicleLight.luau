@@ -25,10 +25,13 @@ function Vehicle.load(env,info,data,sources)
 		table.insert(sources,shape.template)
 	end
 end
+local function surface(part)
+	if part.Name~="Gauge" then return part.Name end
+	return if part.CFrame.X<0 then "boostBarLeft" else "boostBarRight"
+end
 local function attach(state,model,env,wood,last)
 	for _,old in model:GetChildren() do
-		local name=old.Name
-		if name=="Gauge" then name=if old.CFrame.X<0 then "boostBarLeft" else "boostBarRight" end
+		local name=surface(old)
 		local s=env.hull[name]
 		if not s then continue end
 		local mesh=if last then s.template else assert(service:CreateEditableMeshAsync(Content.fromObject(s.template),{FixedSize=true}),name)
@@ -65,6 +68,17 @@ local function attach(state,model,env,wood,last)
 		slot.old=nil
 	end
 end
+-- Shared materials are driven by their owner's view. The second
+-- viewport can move before the first, or keep drawing after a win.
+-- Resolve both gauges while they are still in model space.
+function Vehicle:follow(model)
+	for _,part in model:GetChildren() do
+		local name=surface(part)
+		for _,slot in self.pieces do
+			if slot.shape.name==name then slot.owner=part break end
+		end
+	end
+end
 function Vehicle.new(model,road,env,wood,last)
 	if not env or not env.hull or not env.lights[road.level] or not wood then return end
 	local light=env.lights[road.level]
@@ -94,8 +108,8 @@ function Vehicle:destroy()
 	table.clear(self.pieces)
 end
 
-local function coat(light,slot,origin,angle,sun,neutral,pass,reciprocal)
-	local frame=slot.part.CFrame
+local function coat(light,slot,part,origin,angle,sun,neutral,pass,reciprocal)
+	local frame=part.CFrame
 	local m=slot.mesh
 	m:SetNormal(slot.normal,frame:VectorToObjectSpace(neutral))
 	local points=slot.shape.samples
@@ -103,7 +117,7 @@ local function coat(light,slot,origin,angle,sun,neutral,pass,reciprocal)
 	local gain=if slot.shape.name=="coffinBasic" then 1/.72 else 1
 	-- The Standard fade pass has no screen-space shadow sampler.
 	if slot.shape.name=="coffinBoostGlass" then pass=1 end
-	local scale=slot.part.Size/slot.rest
+	local scale=part.Size/slot.rest
 	for i,p in points do
 		local offset=origin-frame*(p.p*scale)
 		local dir=if offset.Magnitude>.001 then offset.Unit else angle
@@ -145,14 +159,15 @@ function Vehicle:draw(cf,cam,view,pass,paint,trim)
 	local sun=-view.LightDirection.Unit
 	local normal,reciprocal=Light.neutral(view,dir,sun)
 	for _,slot in self.pieces do
-		local visible=slot.part.Transparency<1
+		local part=slot.owner or slot.part
+		local visible=part.Transparency<1
 		if visible then
 			if edge or not slot.visible or (if slot.trim then trim else paint)~=false then
-				coat(self.light,slot,cam.Position,dir,sun,normal,pass,reciprocal)
+				coat(self.light,slot,part,cam.Position,dir,sun,normal,pass,reciprocal)
 			else
 				-- The frame still moves between paint passes. Keep the
 				-- viewport's neutral normal aligned to avoid a second flash.
-				slot.mesh:SetNormal(slot.normal,slot.part.CFrame:VectorToObjectSpace(normal))
+				slot.mesh:SetNormal(slot.normal,part.CFrame:VectorToObjectSpace(normal))
 			end
 		end
 		slot.visible=visible

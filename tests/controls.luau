@@ -10,7 +10,9 @@ end
 local a,b="Gamepad1","Gamepad2"
 assert(m.keys[1][5]=="C" and m.keys[2][6]=="Slash")
 assert(not m:bind(2,3,"C") and not m:bind(2,4,"Escape"))
+local wasFirst,wasSecond=m.keys[1],m.keys[2]
 assert(m:bind(2,3,"I") and m:find("I")==2)
+assert(wasFirst==m.keys[1] and wasSecond~=m.keys[2] and wasSecond[3]=="Up")
 m:resetKeys()
 assert(not m:find("I"))
 m:start(2,{a,b},b)

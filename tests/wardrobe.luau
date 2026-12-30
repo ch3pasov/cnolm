@@ -95,6 +95,7 @@ local function mannequin()
 	return model
 end
 local player={LocalPlayer={UserId=123}}
+local connected=false
 local clock,queue,attempts,warnings=0,{},0,0
 local function defer(f) table.insert(queue,f) end
 local function run()
@@ -110,6 +111,25 @@ function player:CreateHumanoidModelFromDescriptionAsync(desc,typ)
 	assert(typ==r.Enum.HumanoidRigType.R15 and desc:IsA("HumanoidDescription"))
 	local body=mannequin()
 	if attempts==1 then body.RightHand:Destroy() end
+	if connected then
+		local function connect(a,b)
+			local motor=object(body[b],"Motor6D",b.."Drive")
+			motor.Part0,motor.Part1=body[a],body[b]
+			motor.C0,motor.C1=C(.12,-.1,.01)*A(.2,0,0),C(0,.3,.004)*A(0,.2,0)
+		end
+		connect("HumanoidRootPart","LowerTorso")
+		connect("LowerTorso","UpperTorso")
+		connect("UpperTorso","Head")
+		for _,side in {"Left","Right"} do
+			for _,kind in {"Arm","Leg"} do
+				local top,bottom=side.."Upper"..kind,side.."Lower"..kind
+				connect(if kind=="Arm" then "UpperTorso" else "LowerTorso",top)
+				connect(top,bottom)
+				connect(bottom,side..(if kind=="Arm" then "Hand" else "Foot"))
+			end
+		end
+		object(body.Pin.Handle,"WrapLayer","Jacket")
+	end
 	return body
 end
 local env={game={GetService=function() return player end},script={Parent={R15Pose=Pose}},
@@ -166,6 +186,43 @@ guest.body.world.Parent=nil
 guest:station(other,copy,transform,1)
 assert(not copy.world.Parent)
 print("PASS delayed R15, validation and retry, 14 connected joints, clothing, accessories, phone and station")
+
+-- Verify the target frames sent to a real, connected skeleton under
+-- each projection. Studio checks actual cloth deformation separately.
+connected=true
+local layered=luau.load(fs.readFile("src/Race/Avatar.luau"),{debugName="Layered",environment=env})()
+layered.request(joints)
+run()
+local dressed=layered.new(joints,screen)
+local function checkRig(body,view,k)
+	local rig=body.rig
+	assert(rig and #rig.joints==15 and rig.root.Anchored)
+	assert(body.model.Pin.Handle.Jacket and not body.model.Pin.Handle.Anchored)
+	local function world(name)
+		local cf=view*dressed.pose.frames[name]
+		return cf.Rotation+cf.Position*k
+	end
+	near(rig.root.CFrame.Position,world("LowerTorso").Position)
+	for _,link in rig.joints do
+		local m=link.joint
+		assert(m.Enabled and not m.Part1.Anchored)
+		local actual=world(link.parent)*m.C0*m.Transform*m.C1:Inverse()
+		local expected=world(link.child)
+		near(actual.Position,expected.Position)
+		near(actual.LookVector,expected.LookVector)
+	end
+end
+local double
+for _,k in {.28,.55,1,.08} do
+	dressed:apply(skin,C(.5,0,3)*A(.1,1.2,.2))
+	dressed:portrait(camera,k)
+	checkRig(dressed.body,camera:Inverse(),k)
+	dressed:restore()
+	checkRig(dressed.body,C(),1)
+	double=dressed:station(other,double,transform,k)
+	checkRig(double,transform,k)
+end
+print("PASS connected R15 skin, root-only anchor and joint targets in both views")
 
 -- A half-turn of the root must leave the child's bone at full length.
 local info={order={{1,0,{0,0,0}},{2,1,{0,-1,0}}}}

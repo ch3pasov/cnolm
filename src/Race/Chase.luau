@@ -121,6 +121,151 @@ function Chase:clearance(eye,p,offset,dt)
 	if t then return center+delta*t-delta.Unit*.05 end
 	return eye
 end
+
+-- Grazing a thin edge head-on can turn a small obstruction into a
+-- multi-stud zoom. First try a lens-width step in the screen plane.
+local function clearBank(road,cf,subject,goal,ray,previous,t,normal)
+	local depth=-ray:Dot(normal)
+	local lift=.12+(1-t)*depth
+	local lifted=ray+normal*lift
+	if lift<=.35 and lifted:Dot(ray)>0 and not Contact.ground(road,subject,lifted,true) then
+		return lifted
+	end
+	local returning=previous and not Contact.ground(road,subject,goal,true)
+	if not returning and lift>.35 and depth>.2*ray.Magnitude then
+		local right=cf.RightVector*.27
+		local vertical=cf.UpVector*.27
+		if normal:Dot(right)<0 then right=-right end
+		if normal:Dot(vertical)<0 then vertical=-vertical end
+		for _,side in {right,vertical,-right,-vertical} do
+			local candidate=ray+side
+			if candidate:Dot(goal)>0 and not Contact.ground(road,subject,candidate,true) then return candidate end
+		end
+	end
+	-- A vertical lip may face across the road. Stay just outside the
+	-- previous edge instead of sliding sideways by several studs.
+	if previous and lift>.45 and previous.Magnitude<3 then
+		local hold=goal+previous+previous.Unit*.22
+		if hold:Dot(goal)>0 and not Contact.ground(road,subject,hold,true) then return hold end
+	end
+	if lift>.35 and (not returning or lift<=math.max(.45,previous.Magnitude))
+		and lifted:Dot(ray)>0 and not Contact.ground(road,subject,lifted,true) then return lifted end
+	if returning then
+		-- Only the easing hits this bank. Keep its longest clear segment.
+		local lo,hi=0,1
+		for _=1,4 do
+			local mid=(lo+hi)*.5
+			if Contact.ground(road,subject,goal:Lerp(ray,mid),true) then hi=mid else lo=mid end
+		end
+		return goal:Lerp(ray,lo)
+	end
+	return ray*math.max(t*.6,t-.22/ray.Magnitude)
+end
+
+-- The guide can clear the camera and still leave the rider behind a
+-- bank, especially after shake or interpolation across a ridge. Test
+-- the final sight line. Never feed this offset back into physics,
+-- ragdoll direction or the next fixed camera step.
+function Chase:protect(cf,subject,dt,cut)
+	local goal=cf.Position-subject
+	if cut or goal.Magnitude<.05 then self.avoid=nil end
+	local ray=goal
+	if self.avoid then
+		local offset=self.avoid*math.exp(-math.min(dt,.25)*8)
+		if offset.Magnitude>.003 and (goal+offset):Dot(goal)>0 then ray+=offset
+		else self.avoid=nil end
+	end
+	local t,n=Contact.ground(self.road,subject,ray)
+	if not t and not self.avoid then return cf end
+	if t then ray=clearBank(self.road,cf,subject,goal,ray,self.avoid,t,n) end
+	self.avoid=ray-goal
+	-- Carry the rider's original screen position and the track roll.
+	local axis=goal:Cross(ray)
+	local rot=cf.Rotation
+	if axis.Magnitude>1e-6 then
+		rot=CF.fromAxisAngle(axis.Unit,math.atan2(axis.Magnitude,goal:Dot(ray)))*rot
+	end
+	return rot+(subject+ray)
+end
+-- A clear line of sight is not enough on a steep bank or in a narrow
+-- split view. Compress just the last part of each screen coordinate,
+-- with matching slope where the correction starts. Rotate about the
+-- eye so this can never introduce a new obstacle on the sight line.
+local slope=math.tan(math.rad(Chase.fov*.5))
+local function edge(value,half)
+	local q=math.abs(value)/half
+	if q<=.72 then return value end
+	return math.sign(value)*half*(.72+.13*(1-math.exp(-((q-.72)/.13))))
+end
+function Chase.frame(cf,subject,width,height)
+	if width<=1 or height<=1 then return cf end
+	local p=cf:PointToObjectSpace(subject)
+	local depth=-p.Z
+	if depth<.05 then return cf end
+	local dy=depth*slope
+	local dx=dy*width/height
+	if math.abs(p.X)<=dx*.72 and math.abs(p.Y)<=dy*.72 then return cf end
+	local target=V(edge(p.X,dx),edge(p.Y,dy),p.Z)
+	local axis=target:Cross(p)
+	local length=axis.Magnitude
+	if length<1e-6 then return cf end
+	-- A fall past the lens must not whip the camera around.
+	local angle=math.min(math.atan2(length,target:Dot(p)),.34)
+	local fade=math.clamp((depth/p.Magnitude-.1)/.4,0,1)
+	return cf*CF.fromAxisAngle(axis.Unit,angle*fade)
+end
+
+-- At the end of a long jump the spline target can pass directly
+-- underneath the eye. The guide then rolls by almost a half-turn.
+-- Approach the guide from the last displayed orientation, before
+-- framing the rider. A slow frame must leave room for that correction.
+local function approach(previous,cf,dt)
+	if previous and dt>0 then
+		local limit=math.min(dt*math.rad(210),.22)
+		local axis,angle=previous:ToObjectSpace(cf.Rotation):ToAxisAngle()
+		-- Equivalent rotations can be returned on either arc.
+		if angle>math.pi then axis,angle=-axis,2*math.pi-angle end
+		if angle>limit then
+			return (previous*CF.fromAxisAngle(axis,limit)):Orthonormalize()+cf.Position
+		end
+	end
+	return cf
+end
+
+-- Carry an unfinished turn into the fall, but never across a respawn,
+-- the finish phone or a switch to the station camera.
+function Chase:release(cf,dt,falling)
+	self.avoid,self.arm=nil,nil
+	local nextView=if falling then approach(self.bearing,cf,dt) else cf
+	self.bearing=if nextView~=cf then nextView.Rotation else nil
+	return nextView
+end
+
+-- The guide can switch edges on adjacent ticks. Limit just the arm
+-- relative to the moving rider. A blocked intermediate position must
+-- give way to an immediate correction, even at a very high frame rate.
+function Chase:compose(cf,subject,dt,cut,width,height)
+	local clear=self:protect(cf,subject,dt,cut)
+	local arm=clear.Position-subject
+	local prior=self.arm
+	if prior and not cut and dt>0 and arm:Dot(prior)>0 then
+		local delta=arm-prior
+		local limit=32*dt
+		if delta.Magnitude>limit then
+			local eye=subject+(prior+delta.Unit*limit)
+			local candidate=eye-subject
+			if not Contact.ground(self.road,subject,candidate,true) then
+				clear=clear.Rotation+eye
+				arm=candidate
+			end
+		end
+	end
+	self.arm=arm
+	if not cut then clear=approach(self.bearing,clear,dt) end
+	local view=Chase.frame(clear,subject,width,height)
+	self.bearing=view.Rotation
+	return view
+end
 -- The last life changes the target from the spline to the moving head.
 -- The body freezes after a second but the camera continues to settle.
 local face=CF.new(0,0,-1.5)*CF.Angles(0,math.pi,0)

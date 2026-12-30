@@ -46,6 +46,19 @@ function Layout.buttons(w,h,count,slot)
 	return left,right,base,edge
 end
 
+-- With two cameras the riders sit at the quarter marks. A single set
+-- of controls spans the device online, so keep both thumbs outboard
+-- of those marks and stack the two action buttons more vertically.
+function Layout.controls(w,h,count,slot,online)
+	local left,right,base,size=Layout.buttons(w,h,count,slot)
+	if online and count==1 and w>h then
+		local inset=math.clamp(w*.014,5,26)
+		local edge=min(size,max(110,floor(min(w*.16,h*.34))))
+		return inset,w-inset,base,edge,.67,.223,.365,.78
+	end
+	return left,right,base,size,.66,.355,.182,.716
+end
+
 -- Solo hints sit clear of the stick and the centre of the handset.
 -- Leave room for its 14 px hit margin as well as the prompt's pop-in.
 function Layout.prompt(w,h,joining)

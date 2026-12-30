@@ -569,7 +569,7 @@ function Contact.ground(road,p,delta,any)
 	-- its own extents and a small allowance for coincident vertices.
 	local padding=radius-.0003
 	local margin=span-V(padding,padding,padding)
-	local t=1
+	local t,normal=1,nil
 	for j=first,floor((center.Z+span.Z)/step) do
 		local bin=bins[j]
 		if not bin then continue end
@@ -585,12 +585,13 @@ function Contact.ground(road,p,delta,any)
 				local q=p+delta*alpha
 				if min(dot(q-g.a,g.x),dot(q-g.b,g.y),dot(q-g.c,g.z))>=-.00001 then
 					if any then return true end
-					t=alpha
+					t,normal=alpha,g.n
 				end
 			end
 		end
 	end
-	return if t<1 then t else nil
+	if normal then return t,normal end
+	return nil
 end
 
 -- Query a finite light beam against the same physical rings. Each cell

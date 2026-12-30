@@ -7,7 +7,6 @@ local api=if game then nil else require("@lune/roblox")
 local V=(Vector3 or api.Vector3).new
 local rgb=(Color3 or api.Color3).new
 local zero=V()
-local black=rgb(0,0,0)
 local Rows=if script then require(script.Parent.GripRows) else require("./GripRows")
 local Clip={}
 Clip.__index=Clip
@@ -156,21 +155,32 @@ function Clip:draw(center,eye,field,view)
 		self.retired=true
 		return
 	end
-	-- Fixed-size attribute arrays never have to be reallocated mid-swipe.
 	if active then
 		self.rows=self.rows or Rows.new()
 		points,colors,n=self.rows:apply(points,colors,n,#vi,field,view,#hand.thumb.triangles)
 	end
-	self.output=self.output or table.create(#vi,zero)
-	self.shades=self.shades or table.create(#vi,black)
-	local out,shades=self.output,self.shades
+	-- Collapse unused triangles once. After that only positions left
+	-- by a longer pose need clearing. Every new face gets fresh colours.
+	-- Reuse the same staging arrays across swipes and tape slices.
+	self.output=self.output or table.create(#vi)
+	self.ids=self.ids or table.create(#vi)
+	local out,ids=self.output,self.ids
+	local endAt=math.max(n,self.written or #vi)
+	if endAt==0 then return end
+	table.clear(out)
+	table.clear(ids)
 	local back=center:Inverse()
 	local translation=back.Position*self.scale
 	for i=1,n do out[i]=back:VectorToWorldSpace(points[i])+translation end
-	table.move(colors,1,n,1,shades)
-	for i=n+1,self.written or 0 do out[i]=zero shades[i]=black end
+	for i=n+1,endAt do out[i]=zero end
+	table.move(vi,1,endAt,1,ids)
+	batch.mesh:BatchSetValues(ids,out)
 	self.written=n
-	batch.mesh:BatchSetValues(vi,out)
-	batch.mesh:BatchSetValues(ci,shades)
+	if n==0 then return end
+	table.clear(out)
+	table.clear(ids)
+	table.move(ci,1,n,1,ids)
+	table.move(colors,1,n,1,out)
+	batch.mesh:BatchSetValues(ids,out)
 end
 return Clip

@@ -78,13 +78,14 @@ local function cluster(surface,owners)
 	surface.boxes=boxes
 	surface.frustum=require(script.Parent.Frustum).new()
 end
-function Cool.scenery(part,mesh,sky,level,env,windmill,reach,fog)
+function Cool.scenery(part,mesh,sky,level,env,windmill,reach,fog,tile)
 	local pylons=part.Name=="Scene_powerLine1"
 	local shader=env and env.shader
 	local material=shader and env.materials[part.Name:sub(7)]
 	local light=material and env.lights[level]
 	if light then shader.warm(light,material.layer) end
 	local ids=if (not sky or pylons) and light then {} else nil
+	local seen={}
 	-- Half-sized groups distribute the same number of samples over
 	-- consecutive renders. At 30 Hz or below upload the two together.
 	local count=if sky or pylons then 16 elseif level==5 then 8 elseif windmill then 1 else 2
@@ -92,17 +93,22 @@ function Cool.scenery(part,mesh,sky,level,env,windmill,reach,fog)
 	local cells={}
 	for i=1,count do cells[i]={ids={},pos={},normal={},colors={},live={},vertices=if clustered then {} else nil} end
 	local j=1
-	for _,id in mesh:GetVertices() do
-		local cid=mesh:GetVertexColors(id)[1]
-		local nid=mesh:GetVertexNormals(id)[1]
+	local samples=pylons and tile
+	for k,id in (if samples then samples.p else mesh:GetVertices()) do
+		local cid=if samples then samples.colors[k] else mesh:GetVertexColors(id)[1]
+		local nid=if samples then samples.normals[k] else mesh:GetVertexNormals(id)[1]
 		if not cid or not nid then continue end
 		local cell=cells[j]
 		local i=#cell.ids+1
 		cell.ids[i]=cid
 		if clustered then cell.vertices[i]=id end
-		cell.pos[i]=(part.Position+mesh:GetPosition(id))*(if sky then 6.25 else 1)
+		local point=if samples then id else mesh:GetPosition(id)
+		cell.pos[i]=(part.Position+point)*(if sky then 6.25 else 1)
 		cell.normal[i]=unit(mesh:GetNormal(nid))
-		if ids then ids[#ids+1]=nid end
+		if ids and not seen[nid] then
+			ids[#ids+1]=nid
+			seen[nid]=true
+		end
 		j=j%count+1
 	end
 	-- Bounds include the longest edge of an incident triangle so all

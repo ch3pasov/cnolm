@@ -79,9 +79,15 @@ end
 -- The Strafe and Jump keycaps extend below the title sprite. Include
 -- both layouts in the bounds so changing input device cannot move the
 -- hint across the rider. The stick has an extra 15 px of travel.
--- Touch uses full button names where the controller has a single letter.
-function Lessons.pieceWidth(piece,touch)
-	return if touch and piece[1]>=5 then 148 else piece[6]
+-- Touch uses the same round A and X buttons as the on-screen controls.
+function Lessons.pieceWidth(piece,touch,label)
+	if piece[1]>=5 then
+		if touch then return piece[7] end
+		-- Jump and Dive sit on their own row. Give a named key such
+		-- as SPACE a readable face without moving the direction keys.
+		if label and utf8.len(label)>1 then return 140 end
+	end
+	return piece[6]
 end
 local bounds={}
 for _,data in Clips.clips do
@@ -111,7 +117,7 @@ function Lessons.layout(w,h,x,y,device,clip)
 	-- the original smoothed anchor beyond it instead of chasing the ring.
 	local corridor=.26*h
 	local room=w*.5-corridor-pad
-	-- Even on a wide phone, the right side is occupied by JUMP and DIVE.
+	-- Even on a wide phone, the right side is occupied by A and X.
 	local top=touch or room<(b-a)*scale*.98
 	if top then
 		scale=math.min(scale,(w-2*pad)/(1.1*(b-a)),(.443*h-minY)/(1.1*(d-c)))

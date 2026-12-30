@@ -48,6 +48,13 @@ outcome.Name="Results"
 local status=label(outcome,"",.06,.313,.88,.15,mint,mono)
 local total=label(outcome,"",.1,.495,.8,.06,white,mono)
 local again,nextLabel=button(outcome,"Continue",.29,.635,.42,.081,pink)
+local retryHint=ui("TextLabel",gui,{Name="RetryHint",Visible=false,AnchorPoint=Vector2.new(.5,1),
+	Position=S(.5,.987),Size=S(.82,.061),Font=mono,TextScaled=true,Text="",
+	BackgroundColor3=ink,BackgroundTransparency=.1,TextColor3=mint,BorderSizePixel=0,ZIndex=4})
+ui("UISizeConstraint",retryHint,{MaxSize=Vector2.new(380,36)})
+ui("UITextSizeConstraint",retryHint,{MaxTextSize=20})
+ui("UIPadding",retryHint,{PaddingTop=UDim.new(.10,0),PaddingBottom=UDim.new(.10,0),
+	PaddingLeft=UDim.new(.03,0),PaddingRight=UDim.new(.03,0)})
 local pause
 local tools=require(race:WaitForChild("TouchActions")).new(gui,"Menu",function() pause() end)
 local reset=ui("BindableEvent",gui,{Name="ResetRun"})
@@ -105,6 +112,7 @@ local function reveal(passes)
 end
 local function hideResult()
 	outcome.Visible=false
+	retryHint.Visible=false
 	phonePress.Visible=false
 	whiteout.Visible=false
 end
@@ -185,7 +193,8 @@ local function configure(settings,action)
 	Audio.configure(settings,action)
 end
 local function build(level,n)
-	if road and road.level==level and #screens==n then return end
+	local full,film=title.settings.full,title.settings.vhs
+	if road and road.level==level and #screens==n and road.builtFull==full and road.builtFilm==film then return end
 	clearViews()
 	if not road or road.level~=level then
 		local data=require(assert(race:FindFirstChild(Courses[level].module),"Missing "..Courses[level].name))
@@ -199,6 +208,7 @@ local function build(level,n)
 	Art.prepare(road,n)
 	local groups=Art.course(road)
 	for i=1,n do screens[i]=Display.new(bg,road,groups,i) end
+	road.builtFull,road.builtFilm=full,film
 	road.shown=true
 end
 local function match(level,n,saved,station)
@@ -465,6 +475,12 @@ if connection and not race:GetAttribute("Compact") then
 	-- Reuse the cabinet's builders. The relay orders a scene change only
 	-- once both players have reached the same edge on the same tick.
 	local hooks={}
+	function hooks.canInvite()
+		return not busy and not title.visible and ((front and
+			(front.state.scene=="Station" or front.state.scene=="Lounge"))
+			or (sim and sim.phase=="race"))==true
+	end
+	hooks.pauseSolo=pause
 	function hooks.load(scene,level)
 		bg.Visible=true
 		if scene=="Lounge" then
@@ -486,6 +502,7 @@ if connection and not race:GetAttribute("Compact") then
 	function hooks.pause()
 		tools.Visible=false
 		phonePress.Visible=false
+		retryHint.Visible=false
 		if front then front.next=nil end
 		Audio.pause()
 	end
@@ -520,6 +537,19 @@ for _,target in {again,phonePress} do
 	end)
 	target.Activated:Connect(resultPress)
 end
+local function retryText(mobile,link)
+	if mobile then return "TAP ANYWHERE TO CONTINUE" end
+	local function buttonFor(i)
+		local device,keys=controls.model:prompt(i,false)
+		return if device=="gamepad" then "A" else Input.display(keys[5])
+	end
+	local action=buttonFor(if link then link.seat else 1)
+	if not link and party==2 then
+		local other=buttonFor(2)
+		if action~=other then action=action.."] OR ["..other end
+	end
+	return "PRESS ["..action.."] TO CONTINUE"
+end
 drawRace=function(dt)
 	if not sim then return end
 	local input=if controls.usingPad and UIS.PreferredInput~=Enum.PreferredInput.Touch then Enum.PreferredInput.Gamepad else UIS.PreferredInput
@@ -532,6 +562,7 @@ drawRace=function(dt)
 		if not link then acc-=Sim.dt end
 		local inputs=if link then link:read() else {controls.model:read(1),controls.model:read(2)}
 		if link then
+			detail:command(inputs[link.seat])
 			if sim.phase=="lost" and sim:resultReady() and
 				(inputs[1].press or inputs[2].press or inputs[1].result or inputs[2].result) then
 				link:boundary("retry",0)
@@ -580,7 +611,9 @@ drawRace=function(dt)
 	-- A second player's last input must not change the winner's button.
 	local device,bindings=controls.model:prompt(sim.winner or 1,mobile)
 	local keyLabel=if device=="gamepad" then "A" elseif device=="touch" then "TAP" else Input.display(bindings[5])
-	local lane=detail:lane(sim,screens,dt,resize)
+	local resize=detail.bounds~=bounds or detail.touchView~=touchView
+	detail.bounds,detail.touchView=bounds,touchView
+	local lane=detail:lane(sim,screens,dt,resize,link and link.seat)
 	for i,d in screens do
 		d.root.Visible=not sim.winner or sim.winner==i
 		if not d.root.Visible then d.frameGap=nil continue end
@@ -595,6 +628,12 @@ drawRace=function(dt)
 	local rip=sim.phase=="lost" and screens[1].fx and screens[1].fx.hud.ending~=nil
 	tools.Visible=mobile and sim.phase=="race"
 	local ready=sim:resultReady(mobile) and (not link or not sim.winner or sim.winner==link.seat)
+	local hint=sim.phase=="lost" and ready and title.settings.hints and not title.settings.vanilla
+	if retryHint.Visible~=hint then retryHint.Visible=hint end
+	if hint then
+		local text=retryText(mobile,link)
+		if retryHint.Text~=text then retryHint.Text=text end
+	end
 	if link then
 		link.menu:winner(if sim.phase=="won" and sim.winner~=link.seat then sim.winner else nil)
 	end

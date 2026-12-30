@@ -160,7 +160,13 @@ local function present(self,screens,lounge)
 			self.holds[i],lane=nil,nil
 		end
 		if mesh then
-			mesh:draw(d.composite,self.field,d.root.Visible)
+			-- Redrawing a single hold invalidates the entire 3D viewport.
+			-- Keep it paired with the exact road pass it sampled. The
+			-- screen-wide noise and jitter keep their own full-rate clock.
+			if mesh.lastPass~=d.composite.pass or mesh.wasVisible~=d.root.Visible then
+				mesh:draw(d.composite,self.field,d.root.Visible)
+				mesh.lastPass,mesh.wasVisible=d.composite.pass,d.root.Visible
+			end
 			continue
 		end
 		if not src then continue end

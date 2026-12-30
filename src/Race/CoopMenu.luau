@@ -21,11 +21,13 @@ end
 function Menu:layout()
 	local dim=self.root.AbsoluteSize
 	local top=math.max(8,GuiService.TopbarInset.Max.Y+4)
-	local scale=math.clamp(math.min((dim.X-24)/440,(dim.Y-top-10)/286),.4,1.28)
+	local height=self.card.Size.Y.Offset
+	local scale=math.clamp(math.min((dim.X-24)/440,(dim.Y-top-10)/height),.4,1.28)
 	self.scale.Scale=scale
-	self.card.Position=UDim2.new(.5,0,.5,math.max(0,top+(286*scale-dim.Y)/2))
+	self.card.Position=UDim2.new(.5,0,.5,math.max(0,top+(height*scale-dim.Y)/2))
 	-- Keep the slot legend out of Roblox's menu on narrow portrait screens.
 	self.badge.Position=UDim2.new(.5,0,0,if dim.X<550 then top else 6)
+	self.invitation.Position=UDim2.new(1,-60,0,if dim.X<550 then top else 6)
 end
 function Menu.new(gui,callback)
 	local self=setmetatable({root=gui,callback=callback,buttons={}},Menu)
@@ -39,6 +41,12 @@ function Menu.new(gui,callback)
 	self.divider.BackgroundTransparency=.45
 	self.waiting=text(badge,"Waiting",6,4,172,16,cream)
 	self.waiting.Visible=false
+	local invite=ui("TextButton",gui,{Name="FriendInvite",AnchorPoint=V(1,0),Size=O(162,40),
+		Text="JOIN FRIEND",Font=Enum.Font.RobotoMono,TextSize=17,TextColor3=ink,
+		BackgroundColor3=lime,BorderSizePixel=0,Visible=false,Selectable=false,ZIndex=7})
+	ui("UICorner",invite,{CornerRadius=UDim.new(0,5)})
+	invite.Activated:Connect(function() callback("invitation") end)
+	self.invitation=invite
 	local shade=ui("Frame",gui,{Name="Online",Active=true,Visible=false,Size=S(1,1),
 		BackgroundColor3=ink,BackgroundTransparency=.31,BorderSizePixel=0,ZIndex=10})
 	self.shade=shade
@@ -53,16 +61,28 @@ function Menu.new(gui,callback)
 	self.heading=VCR.line(frame(card,"Heading",16,20,408,41),"",cream)
 	self.note=text(card,"Note",14,63,412,24,cream)
 	ui("UITextSizeConstraint",self.note,{MaxTextSize=17})
-	for i=1,3 do
+	for i=1,4 do
 		local button=ui("TextButton",card,{Name="Choice"..i,Text="",Selectable=false,BackgroundColor3=plum,
 			Size=O(390,48),Position=O(25,97+(i-1)*60),AutoButtonColor=false,BorderSizePixel=0})
 		ui("UICorner",button,{CornerRadius=UDim.new(0,4)})
 		local stroke=ui("UIStroke",button,{Color=cream,ApplyStrokeMode=Enum.ApplyStrokeMode.Border,
 			Thickness=2,Enabled=false})
 		local set=VCR.line(frame(button,"Label",8,7,374,34),"",cream)
-		self.buttons[i]={face=button,set=set,stroke=stroke}
+		local row={face=button,set=set,stroke=stroke}
+		self.buttons[i]=row
 		button.MouseEnter:Connect(function() if button.Visible then self:focus(i) end end)
-		button.Activated:Connect(function() self:pick(i) end)
+		-- An offer can refresh the rows between finger down and up.
+		button.InputBegan:Connect(function(input)
+			local kind=input.UserInputType
+			if kind==Enum.UserInputType.Touch or kind==Enum.UserInputType.MouseButton1 then
+				row.pressed=row.action
+			end
+		end)
+		button.Activated:Connect(function()
+			local action=row.pressed
+			row.pressed=nil
+			if not action or action==row.action then self:pick(i) end
+		end)
 	end
 	self.pips={}
 	for i=1,12 do
@@ -96,7 +116,9 @@ function Menu:focus(index)
 		row.face.BackgroundColor3=if i==index then pink else plum
 	end
 end
-function Menu:show(heading,note,choices,font,progress)
+function Menu:show(heading,note,choices,font,progress,refresh)
+	local keep=refresh and self.selected and self.buttons[self.selected].action
+	self.card.Size=O(440,if choices[4] then 346 else 286)
 	self.shade.Visible=true
 	self.heading(heading,font)
 	self.note.Text=note
@@ -109,8 +131,9 @@ function Menu:show(heading,note,choices,font,progress)
 		row.face.Visible=choice~=nil
 		row.face.Name=if choice then choice[1] else "Choice"..i
 		row.set(if choice then choice[2] else "",font)
-		if row.action and not self.selected then self.selected=i end
+		if row.action and (if keep then row.action==keep else not self.selected) then self.selected=i end
 	end
+	if keep and not self.selected then self.selected=#choices end
 	for _,v in self.pips do v.Visible=progress==true end
 	if self.selected then self:focus(self.selected) end
 	self:layout()
@@ -136,8 +159,8 @@ end
 function Menu:key(key)
 	local reverse=key=="Up" or key=="DPadUp"
 	if self.selected and (reverse or key=="Down" or key=="DPadDown" or key=="Tab") then
-		for j=1,3 do
-			local i=1+(self.selected-1+(if reverse then -j else j))%3
+		for j=1,#self.buttons do
+			local i=1+(self.selected-1+(if reverse then -j else j))%#self.buttons
 			if self.buttons[i].action then self:focus(i) break end
 		end
 	elseif key=="ButtonA" or key=="ButtonStart" or key=="Return" or key=="Space" or key=="C" then
